@@ -50,6 +50,10 @@ type DiscoveryResponse = {
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
 
+const DISCOVERY_ENDPOINT = API_URL
+  ? `${API_URL}${API_URL.endsWith("/api") ? "" : "/api"}/discovery/search`
+  : "";
+
 const industrySuggestions = [
   "Cleaning Services",
   "Dentists",
@@ -177,7 +181,7 @@ export default function Home() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/api/discovery/search`, {
+     const response = await fetch(DISCOVERY_ENDPOINT, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
