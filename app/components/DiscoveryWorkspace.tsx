@@ -1,0 +1,967 @@
+
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+
+type DiscoveryType = "PHYSICAL" | "ONLINE";
+
+type BusinessEmail = {
+  email: string;
+  type?: string;
+  verification?: string;
+  isPrimary?: boolean;
+};
+
+type Business = {
+  id?: string;
+  name: string;
+  website?: string;
+  websiteDomain?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  sourceName?: string;
+  sourceUrl?: string;
+  email?: string;
+  emails?: BusinessEmail[];
+  enrichmentStatus?: string;
+  leadScore?: number;
+};
+
+type DiscoveryJob = {
+  id: string;
+  status: string;
+  totalDiscovered: number;
+  industry: string;
+  discoveryType: DiscoveryType;
+  city?: string | null;
+  state?: string | null;
+  country: string;
+  createdAt?: string;
+};
+
+type DiscoveryResponse = {
+  success: boolean;
+  message: string;
+  job: DiscoveryJob;
+  businesses: Business[];
+  enrichment?: {
+    queued: number;
+    skippedWithoutWebsite: number;
+  };
+};
+
+type Props = {
+  discoveryType: DiscoveryType;
+};
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
+
+const physicalSuggestions = [
+  "Cleaning Services",
+  "Dentists",
+  "Restaurants",
+  "Hotels",
+  "Pharmacies",
+  "Supermarkets",
+  "Bakeries",
+  "Law Firms",
+  "Accounting Firms",
+  "Plumbers",
+  "Electricians",
+  "Real Estate Agencies",
+  "Gyms",
+  "Beauty Salons",
+  "Veterinary Clinics",
+  "Solar Companies",
+];
+
+const onlineSuggestions = [
+  "SaaS",
+  "Software Companies",
+  "AI Companies",
+  "Digital Marketing Agencies",
+  "E-commerce Stores",
+  "Web Development Agencies",
+  "Cybersecurity Companies",
+  "Online Education Platforms",
+  "Recruitment Agencies",
+  "IT Support Companies",
+  "Accounting Firms",
+  "Consulting Firms",
+];
+
+const inputClass =
+  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-blue-300 focus:border-blue-600 focus:ring-4 focus:ring-blue-100";
+
+function getEndpoint() {
+  if (!API_URL) return "";
+
+  return `${API_URL}${API_URL.endsWith("/api") ? "" : "/api"}/discovery/search`;
+}
+
+function getEmail(business: Business) {
+  return (
+    business.emails?.find((item) => item.isPrimary)?.email ||
+    business.emails?.[0]?.email ||
+    business.email ||
+    ""
+  );
+}
+
+function getWebsiteLabel(business: Business) {
+  if (business.websiteDomain) return business.websiteDomain;
+
+  if (!business.website) return "";
+
+  try {
+    return new URL(business.website).hostname.replace(/^www\./, "");
+  } catch {
+    return business.website;
+  }
+}
+
+function formatStatus(status?: string) {
+  return status?.toLowerCase().replace(/_/g, " ") || "Pending";
+}
+
+export default function DiscoveryWorkspace({ discoveryType }: Props) {
+  const isPhysical = discoveryType === "PHYSICAL";
+
+  const [industry, setIndustry] = useState(
+    isPhysical ? "Cleaning Services" : "SaaS"
+  );
+  const [country, setCountry] = useState("United States");
+  const [state, setState] = useState("");
+  const [city, setCity] = useState("");
+  const [targetLeads, setTargetLeads] = useState(100);
+
+  const [results, setResults] = useState<Business[]>([]);
+  const [job, setJob] = useState<DiscoveryJob | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+
+  const filteredResults = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+
+    if (!term) return results;
+
+    return results.filter((business) =>
+      [
+        business.name,
+        business.website,
+        business.websiteDomain,
+        business.phone,
+        business.address,
+        business.city,
+        business.state,
+        business.country,
+        getEmail(business),
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term))
+    );
+  }, [results, searchTerm]);
+
+  const websiteCount = results.filter(
+    (business) => business.website || business.websiteDomain
+  ).length;
+
+  const emailCount = results.filter((business) =>
+    Boolean(getEmail(business))
+  ).length;
+
+  const completedCount = results.filter(
+    (business) => business.enrichmentStatus === "COMPLETED"
+  ).length;
+
+  async function handleDiscovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    setError("");
+    setMessage("");
+    setResults([]);
+    setJob(null);
+    setHasSearched(false);
+    setSearchTerm("");
+
+    if (!API_URL) {
+      setError(
+        "The backend URL is missing. Check NEXT_PUBLIC_API_URL in your frontend environment."
+      );
+      return;
+    }
+
+    if (!industry.trim()) {
+      setError("Enter an industry or business category.");
+      return;
+    }
+
+    if (isPhysical && !city.trim() && !state.trim()) {
+      setError("Physical discovery requires a city or state.");
+      return;
+    }
+
+    if (targetLeads < 1 || targetLeads > 500) {
+      setError("Target businesses must be between 1 and 500.");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const response = await fetch(getEndpoint(), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          discoveryType,
+          industry: industry.trim(),
+          country: country.trim(),
+          state: state.trim() || undefined,
+          city: city.trim() || undefined,
+          targetLeads,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data?.message ||
+            `Discovery request failed (${response.status}).`
+        );
+      }
+
+      const discovery = data as DiscoveryResponse;
+
+      setResults(
+        Array.isArray(discovery.businesses)
+          ? discovery.businesses
+          : []
+      );
+
+      setJob(discovery.job ?? null);
+      setMessage(
+        discovery.message || "Discovery completed successfully."
+      );
+      setHasSearched(true);
+    } catch (err) {
+      const description =
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred.";
+
+      if (description.includes("Failed to fetch")) {
+        setError(
+          "Unable to connect to the LeadForge backend. Check the API URL and backend CORS configuration."
+        );
+      } else {
+        setError(description);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function exportCSV() {
+    if (!filteredResults.length) return;
+
+    const headers = [
+      "Business Name",
+      "Website",
+      "Email",
+      "Phone",
+      "Address",
+      "City",
+      "State",
+      "Country",
+      "Lead Score",
+      "Enrichment Status",
+      "Discovery Type",
+      "Source",
+      "Source URL",
+    ];
+
+    const rows = filteredResults.map((business) => [
+      business.name,
+      business.website || "",
+      getEmail(business),
+      business.phone || "",
+      business.address || "",
+      business.city || "",
+      business.state || "",
+      business.country || "",
+      String(business.leadScore ?? ""),
+      business.enrichmentStatus || "",
+      discoveryType,
+      business.sourceName || "",
+      business.sourceUrl || "",
+    ]);
+
+    const escapeCSV = (value: string) =>
+      `"${String(value).replace(/"/g, '""')}"`;
+
+    const csv = [headers, ...rows]
+      .map((row) => row.map(escapeCSV).join(","))
+      .join("\r\n");
+
+    const blob = new Blob(["\uFEFF" + csv], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `leadforge-${discoveryType.toLowerCase()}-leads-${Date.now()}.csv`;
+    link.click();
+
+    URL.revokeObjectURL(url);
+  }
+
+  const suggestions = isPhysical
+    ? physicalSuggestions
+    : onlineSuggestions;
+
+  return (
+    <main className="min-h-screen bg-[#f5f8ff] text-slate-900">
+      <div className="flex min-h-screen">
+        {/* SIDEBAR */}
+        <aside className="hidden w-[258px] shrink-0 flex-col bg-[#102c62] text-white lg:flex">
+          <a
+            href="/"
+            className="flex h-[82px] items-center gap-3 border-b border-white/10 px-7"
+          >
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-xl font-black text-[#1555bd]">
+              L
+            </div>
+
+            <div>
+              <div className="text-xl font-bold tracking-tight">
+                LeadForge
+              </div>
+              <div className="mt-0.5 text-[10px] font-semibold uppercase tracking-[2px] text-blue-200/70">
+                Business intelligence
+              </div>
+            </div>
+          </a>
+
+          <div className="px-4 py-8">
+            <p className="mb-4 px-3 text-[10px] font-bold uppercase tracking-[2px] text-blue-200/50">
+              Discovery
+            </p>
+
+            <a
+              href="/"
+              className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/70 transition hover:bg-white/10 hover:text-white"
+            >
+              <span>⌂</span>
+              Overview
+            </a>
+
+            <a
+              href="/physical"
+              className={`mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm transition ${
+                isPhysical
+                  ? "border border-white/10 bg-white/15 font-semibold text-white"
+                  : "text-blue-100/70 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <span>⌖</span>
+              Physical businesses
+            </a>
+
+            <a
+              href="/online"
+              className={`mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm transition ${
+                !isPhysical
+                  ? "border border-white/10 bg-white/15 font-semibold text-white"
+                  : "text-blue-100/70 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <span>◎</span>
+              Online businesses
+            </a>
+
+            <p className="mb-4 mt-10 px-3 text-[10px] font-bold uppercase tracking-[2px] text-blue-200/50">
+              Workspace
+            </p>
+
+            <div className="flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
+              <span>▤</span>
+              Lead database
+              <span className="ml-auto text-[9px]">Soon</span>
+            </div>
+
+            <div className="mt-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
+              <span>◷</span>
+              Search history
+              <span className="ml-auto text-[9px]">Soon</span>
+            </div>
+          </div>
+
+          <div className="mt-auto border-t border-white/10 p-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-400/20 text-sm font-bold">
+                LF
+              </div>
+              <div>
+                <div className="text-sm font-semibold">
+                  LeadForge Workspace
+                </div>
+                <div className="mt-0.5 text-xs text-blue-200/60">
+                  Lead intelligence
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center gap-2 text-xs text-blue-100/75">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Connected workspace
+            </div>
+          </div>
+        </aside>
+
+        {/* MAIN */}
+        <section className="min-w-0 flex-1">
+          <header className="flex min-h-[82px] items-center justify-between border-b border-slate-200 bg-white px-5 sm:px-8">
+            <div>
+              <div className="text-sm font-bold text-slate-900">
+                {isPhysical
+                  ? "Physical Business Discovery"
+                  : "Online Business Discovery"}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                {isPhysical
+                  ? "Find businesses with real-world locations."
+                  : "Find companies through their online presence."}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              Live workspace
+            </div>
+          </header>
+
+          <div className="mx-auto max-w-[1500px] px-5 py-8 sm:px-8 lg:px-10">
+            {/* INTRO */}
+            <div className="mb-8">
+              <div className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-[1.5px] text-blue-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+                {isPhysical
+                  ? "Location-based intelligence"
+                  : "Web-based business intelligence"}
+              </div>
+
+              <h1 className="mt-5 text-3xl font-bold tracking-tight text-[#102c62] sm:text-[38px]">
+                {isPhysical
+                  ? "Find businesses in your target locations."
+                  : "Discover companies across the web."}
+              </h1>
+
+              <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-500">
+                {isPhysical
+                  ? "Search real-world businesses by industry and location. Discover their addresses, phone numbers, websites and available contact information."
+                  : "Discover companies through their online presence. Identify business websites and build a targeted list of digital prospects for enrichment."}
+              </p>
+            </div>
+
+            {/* PROVIDER STRIP */}
+            <div className="mb-7 flex flex-wrap items-center gap-3 rounded-xl border border-blue-100 bg-white px-5 py-4">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Discovery sources
+              </span>
+
+              {isPhysical ? (
+                <>
+                  <ProviderPill label="Google Places" />
+                  <ProviderPill label="OpenStreetMap fallback" />
+                </>
+              ) : (
+                <ProviderPill label="Tavily Web Search" />
+              )}
+
+              <span className="ml-auto text-[10px] text-slate-400">
+                {isPhysical
+                  ? "Physical locations only"
+                  : "Online business discovery"}
+              </span>
+            </div>
+
+            {/* METRICS */}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <MetricCard
+                label="Businesses discovered"
+                value={results.length}
+                detail="Current search results"
+                icon="◎"
+              />
+              <MetricCard
+                label="Websites found"
+                value={websiteCount}
+                detail="Businesses with websites"
+                icon="↗"
+              />
+              <MetricCard
+                label="Emails identified"
+                value={emailCount}
+                detail="Emails currently available"
+                icon="@"
+              />
+              <MetricCard
+                label="Enrichment completed"
+                value={completedCount}
+                detail="Completed enrichment records"
+                icon="✓"
+              />
+            </div>
+
+            {/* FORM */}
+            <div className="mt-8 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_8px_35px_rgba(15,44,98,0.045)]">
+              <div className="border-b border-slate-100 px-6 py-6 sm:px-8">
+                <h2 className="text-base font-bold text-slate-900">
+                  Configure your search
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {isPhysical
+                    ? "Specify the industry and geographical area you want to target."
+                    : "Specify the type of company and market you want to discover."}
+                </p>
+              </div>
+
+              <form onSubmit={handleDiscovery} className="px-6 py-7 sm:px-8">
+                <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                  <label className="block">
+                    <span className="mb-2 block text-xs font-bold text-slate-700">
+                      Industry / Business type
+                    </span>
+                    <input
+                      list="industry-options"
+                      value={industry}
+                      onChange={(event) => setIndustry(event.target.value)}
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      placeholder={
+                        isPhysical
+                          ? "e.g. Commercial cleaning"
+                          : "e.g. SaaS companies"
+                      }
+                      className={inputClass}
+                    />
+                    <datalist id="industry-options">
+                      {suggestions.map((item) => (
+                        <option key={item} value={item} />
+                      ))}
+                    </datalist>
+                    <span className="mt-2 block text-[11px] text-slate-400">
+                      Use a registered industry from the LeadForge taxonomy.
+                    </span>
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-xs font-bold text-slate-700">
+                      Country / Market
+                    </span>
+                    <input
+                      value={country}
+                      onChange={(event) => setCountry(event.target.value)}
+                      required
+                      placeholder="e.g. United States"
+                      className={inputClass}
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-xs font-bold text-slate-700">
+                      State / Region
+                      {!isPhysical && (
+                        <span className="ml-2 font-normal text-slate-400">
+                          Optional
+                        </span>
+                      )}
+                    </span>
+                    <input
+                      value={state}
+                      onChange={(event) => setState(event.target.value)}
+                      placeholder="e.g. Texas"
+                      className={inputClass}
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-xs font-bold text-slate-700">
+                      {isPhysical ? "City" : "Target city"}
+                      {!isPhysical && (
+                        <span className="ml-2 font-normal text-slate-400">
+                          Optional
+                        </span>
+                      )}
+                    </span>
+                    <input
+                      value={city}
+                      onChange={(event) => setCity(event.target.value)}
+                      placeholder={
+                        isPhysical ? "e.g. Houston" : "e.g. New York"
+                      }
+                      className={inputClass}
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-2 block text-xs font-bold text-slate-700">
+                      Target businesses
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={targetLeads}
+                      onChange={(event) =>
+                        setTargetLeads(Number(event.target.value))
+                      }
+                      required
+                      className={inputClass}
+                    />
+                    <span className="mt-2 block text-[11px] text-slate-400">
+                      Between 1 and 500 businesses per search.
+                    </span>
+                  </label>
+                </div>
+
+                <div className="mt-7 flex flex-col gap-4 border-t border-slate-100 pt-6 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="max-w-xl text-xs leading-5 text-slate-400">
+                    {isPhysical
+                      ? "This search uses physical business discovery providers. Web-only directory results are excluded."
+                      : "This search uses online web discovery. Physical map-based providers are excluded."}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="inline-flex min-h-[48px] items-center justify-center gap-3 rounded-xl bg-[#1555bd] px-7 text-sm font-bold text-white shadow-lg shadow-blue-900/15 transition hover:bg-[#10479f] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {loading ? (
+                      <>
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                        Searching...
+                      </>
+                    ) : (
+                      <>
+                        Start{" "}
+                        {isPhysical ? "physical" : "online"} discovery
+                        <span className="text-lg">→</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* FEEDBACK */}
+            {error && (
+              <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                {error}
+              </div>
+            )}
+
+            {message && !error && (
+              <div className="mt-6 rounded-xl border border-blue-100 bg-blue-50 px-5 py-4 text-sm text-blue-800">
+                {message}
+                {job?.id && (
+                  <div className="mt-1 text-xs text-blue-600">
+                    Job ID: {job.id}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* RESULTS */}
+            <div className="mt-9 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_8px_35px_rgba(15,44,98,0.035)]">
+              <div className="flex flex-col gap-4 border-b border-slate-100 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    {isPhysical
+                      ? "Physical business results"
+                      : "Online business results"}
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Review discovered businesses and export your prospects.
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <input
+                    value={searchTerm}
+                    onChange={(event) => setSearchTerm(event.target.value)}
+                    placeholder="Filter results..."
+                    className="h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 sm:w-56"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={exportCSV}
+                    disabled={!filteredResults.length}
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 text-xs font-bold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    ↓ Export CSV
+                  </button>
+                </div>
+              </div>
+
+              {!hasSearched && !loading ? (
+                <EmptyState
+                  title={
+                    isPhysical
+                      ? "Your physical prospect list starts here"
+                      : "Your online prospect list starts here"
+                  }
+                  description={
+                    isPhysical
+                      ? "Choose an industry and location to find real-world businesses."
+                      : "Choose an industry and target market to discover companies online."
+                  }
+                />
+              ) : loading ? (
+                <div className="px-6 py-20 text-center">
+                  <div className="mx-auto h-9 w-9 animate-spin rounded-full border-[3px] border-blue-100 border-t-blue-600" />
+                  <p className="mt-5 text-sm font-bold text-slate-700">
+                    Discovering businesses
+                  </p>
+                  <p className="mt-2 text-xs text-slate-400">
+                    LeadForge is querying the selected discovery sources.
+                  </p>
+                </div>
+              ) : filteredResults.length === 0 ? (
+                <EmptyState
+                  title="No businesses found"
+                  description="Try another industry or target market."
+                />
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-3 text-xs text-slate-500">
+                    <span>
+                      Showing{" "}
+                      <strong className="text-slate-800">
+                        {filteredResults.length}
+                      </strong>{" "}
+                      of {results.length} businesses
+                    </span>
+
+                    {job && (
+                      <span>
+                        Job status:{" "}
+                        <strong className="capitalize text-blue-700">
+                          {formatStatus(job.status)}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[1000px] border-collapse text-left">
+                      <thead>
+                        <tr className="border-b border-slate-100 bg-white">
+                          {[
+                            "Business",
+                            "Contact",
+                            "Location",
+                            "Enrichment",
+                            "Source",
+                          ].map((heading) => (
+                            <th
+                              key={heading}
+                              className="px-5 py-4 text-[10px] font-bold uppercase tracking-wider text-slate-400 first:pl-6"
+                            >
+                              {heading}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {filteredResults.map((business, index) => (
+                          <tr
+                            key={business.id || `${business.name}-${index}`}
+                            className="border-b border-slate-100 transition hover:bg-blue-50/40"
+                          >
+                            <td className="px-6 py-5">
+                              <div className="font-semibold text-slate-800">
+                                {business.name}
+                              </div>
+
+                              {business.website ? (
+                                <a
+                                  href={business.website}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-1 block max-w-[240px] truncate text-xs font-medium text-blue-600 hover:underline"
+                                >
+                                  {getWebsiteLabel(business)}
+                                </a>
+                              ) : (
+                                <span className="mt-1 block text-xs text-slate-400">
+                                  No website found
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-5 py-5">
+                              {getEmail(business) ? (
+                                <div className="max-w-[230px] truncate text-xs font-medium text-slate-700">
+                                  {getEmail(business)}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-400">
+                                  No email found yet
+                                </span>
+                              )}
+
+                              {business.phone && (
+                                <div className="mt-1 text-xs text-slate-500">
+                                  {business.phone}
+                                </div>
+                              )}
+                            </td>
+
+                            <td className="px-5 py-5">
+                              <div className="text-xs text-slate-700">
+                                {[business.city, business.state]
+                                  .filter(Boolean)
+                                  .join(", ") ||
+                                  business.address ||
+                                  "—"}
+                              </div>
+                              <div className="mt-1 text-xs text-slate-400">
+                                {business.country || ""}
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-5">
+                              <div className="flex flex-col items-start gap-2">
+                                <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold capitalize text-blue-700">
+                                  {formatStatus(
+                                    business.enrichmentStatus
+                                  )}
+                                </span>
+
+                                {typeof business.leadScore === "number" && (
+                                  <span className="text-[10px] text-slate-500">
+                                    Score: {business.leadScore}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-5">
+                              {business.sourceUrl ? (
+                                <a
+                                  href={business.sourceUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-xs font-medium text-blue-600 hover:underline"
+                                >
+                                  {business.sourceName || "View source"} ↗
+                                </a>
+                              ) : (
+                                <span className="text-xs text-slate-400">
+                                  {business.sourceName || "—"}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 text-[10px] text-slate-400">
+                <span>LeadForge · {discoveryType} discovery</span>
+                <span>
+                  {job ? `Job ID: ${job.id}` : "No active discovery job"}
+                </span>
+              </div>
+            </div>
+
+            <footer className="py-8 text-center text-[10px] text-slate-400">
+              LeadForge — Discover smarter. Build stronger pipelines.
+            </footer>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  detail,
+  icon,
+}: {
+  label: string;
+  value: number;
+  detail: string;
+  icon: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_5px_20px_rgba(15,44,98,0.025)]">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-slate-500">
+          {label}
+        </span>
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-lg font-bold text-blue-700">
+          {icon}
+        </span>
+      </div>
+
+      <div className="mt-4 text-3xl font-bold tracking-tight text-[#102c62]">
+        {value.toLocaleString()}
+      </div>
+
+      <div className="mt-2 text-[11px] text-slate-400">
+        {detail}
+      </div>
+    </div>
+  );
+}
+
+function ProviderPill({ label }: { label: string }) {
+  return (
+    <span className="rounded-full border border-blue-100 bg-blue-50 px-3 py-1.5 text-[10px] font-bold text-blue-700">
+      {label}
+    </span>
+  );
+}
+
+function EmptyState({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="px-6 py-20 text-center">
+      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-3xl text-blue-600">
+        ◎
+      </div>
+      <h3 className="mt-5 text-sm font-bold text-slate-800">
+        {title}
+      </h3>
+      <p className="mx-auto mt-2 max-w-sm text-xs leading-6 text-slate-400">
+        {description}
+      </p>
+    </div>
+  );
+}
