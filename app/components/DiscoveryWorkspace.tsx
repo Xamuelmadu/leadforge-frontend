@@ -212,73 +212,75 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
     (business) => business.enrichmentStatus === "COMPLETED"
   ).length;
 
-  useEffect(() => {
-    const jobId = job?.id;
 
-    if (!jobId) return;
+useEffect(() => {
+ if (!job || !job.id) return;
 
-    let active = true;
-    let inFlight = false;
-    let interval: ReturnType<typeof setInterval> | undefined;
+const jobId: string = job.id;
 
-    async function refreshResults() {
-      if (inFlight || !active) return;
+  let active = true;
+  let inFlight = false;
+  let interval: ReturnType<typeof setInterval> | undefined;
 
-      inFlight = true;
+  async function refreshResults() {
+    if (inFlight || !active) return;
 
-      try {
-        const response = await fetch(
-          getJobResultsEndpoint(jobId),
-          {
-            method: "GET",
-            cache: "no-store",
-          }
-        );
+    inFlight = true;
 
-        if (!response.ok) {
-          throw new Error(
-            `Unable to refresh discovery results (${response.status}).`
-          );
+    try {
+      const response = await fetch(
+        getJobResultsEndpoint(jobId),
+        {
+          method: "GET",
+          cache: "no-store",
         }
+      );
 
-        const data =
-          (await response.json()) as JobResultsResponse;
-
-        if (!active || !data.success) return;
-
-        setResults(
-          Array.isArray(data.businesses)
-            ? data.businesses
-            : []
+      if (!response.ok) {
+        throw new Error(
+          `Unable to refresh discovery results (${response.status}).`
         );
-
-        setJob(data.job);
-        setEnrichmentProgress(data.enrichment);
-
-        if (data.enrichment.finished && interval) {
-          clearInterval(interval);
-        }
-      } catch (error) {
-        console.error(
-          "[LeadForge] Failed to refresh enrichment results:",
-          error
-        );
-      } finally {
-        inFlight = false;
       }
+
+      const data =
+        (await response.json()) as JobResultsResponse;
+
+      if (!active || !data.success) return;
+
+      setResults(
+        Array.isArray(data.businesses)
+          ? data.businesses
+          : []
+      );
+
+      setJob(data.job);
+      setEnrichmentProgress(data.enrichment);
+
+      if (data.enrichment.finished && interval) {
+        clearInterval(interval);
+      }
+    } catch (error) {
+      console.error(
+        "[LeadForge] Failed to refresh enrichment results:",
+        error
+      );
+    } finally {
+      inFlight = false;
     }
+  }
 
+  void refreshResults();
+
+  interval = setInterval(() => {
     void refreshResults();
+  }, 3000);
 
-    interval = setInterval(() => {
-      void refreshResults();
-    }, 3000);
+  return () => {
+    active = false;
+    if (interval) clearInterval(interval);
+  };
+}, [job?.id]);
 
-    return () => {
-      active = false;
-      if (interval) clearInterval(interval);
-    };
-  }, [job?.id]);
 
   async function handleDiscovery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
