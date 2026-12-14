@@ -1,7 +1,7 @@
 
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
 type DiscoveryType = "PHYSICAL" | "ONLINE";
 
@@ -53,6 +53,23 @@ type DiscoveryResponse = {
   };
 };
 
+type EnrichmentProgress = {
+  totalTasks: number;
+  pending: number;
+  processing: number;
+  completed: number;
+  failed: number;
+  skipped: number;
+  finished: boolean;
+};
+
+type JobResultsResponse = {
+  success: boolean;
+  job: DiscoveryJob;
+  businesses: Business[];
+  enrichment: EnrichmentProgress;
+};
+
 type Props = {
   discoveryType: DiscoveryType;
 };
@@ -102,6 +119,16 @@ function getEndpoint() {
   return `${API_URL}${API_URL.endsWith("/api") ? "" : "/api"}/discovery/search`;
 }
 
+function getJobResultsEndpoint(jobId: string) {
+  if (!API_URL) return "";
+
+  const base = API_URL.endsWith("/api")
+    ? API_URL
+    : `${API_URL}/api`;
+
+  return `${base}/discovery/jobs/${encodeURIComponent(jobId)}`;
+}
+
 function getEmail(business: Business) {
   return (
     business.emails?.find((item) => item.isPrimary)?.email ||
@@ -140,6 +167,8 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
 
   const [results, setResults] = useState<Business[]>([]);
   const [job, setJob] = useState<DiscoveryJob | null>(null);
+  const [enrichmentProgress, setEnrichmentProgress] =
+    useState<EnrichmentProgress | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -162,6 +191,7 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
         business.state,
         business.country,
         getEmail(business),
+        ...(business.emails?.map((item) => item.email) ?? []),
       ]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term))
@@ -172,13 +202,83 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
     (business) => business.website || business.websiteDomain
   ).length;
 
-  const emailCount = results.filter((business) =>
-    Boolean(getEmail(business))
+  const emailCount = results.filter(
+    (business) =>
+      Boolean(getEmail(business)) ||
+      Boolean(business.emails?.length)
   ).length;
 
   const completedCount = results.filter(
     (business) => business.enrichmentStatus === "COMPLETED"
   ).length;
+
+  useEffect(() => {
+    const jobId = job?.id;
+
+    if (!jobId) return;
+
+    let active = true;
+    let inFlight = false;
+    let interval: ReturnType<typeof setInterval> | undefined;
+
+    async function refreshResults() {
+      if (inFlight || !active) return;
+
+      inFlight = true;
+
+      try {
+        const response = await fetch(
+          getJobResultsEndpoint(jobId),
+          {
+            method: "GET",
+            cache: "no-store",
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error(
+            `Unable to refresh discovery results (${response.status}).`
+          );
+        }
+
+        const data =
+          (await response.json()) as JobResultsResponse;
+
+        if (!active || !data.success) return;
+
+        setResults(
+          Array.isArray(data.businesses)
+            ? data.businesses
+            : []
+        );
+
+        setJob(data.job);
+        setEnrichmentProgress(data.enrichment);
+
+        if (data.enrichment.finished && interval) {
+          clearInterval(interval);
+        }
+      } catch (error) {
+        console.error(
+          "[LeadForge] Failed to refresh enrichment results:",
+          error
+        );
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    void refreshResults();
+
+    interval = setInterval(() => {
+      void refreshResults();
+    }, 3000);
+
+    return () => {
+      active = false;
+      if (interval) clearInterval(interval);
+    };
+  }, [job?.id]);
 
   async function handleDiscovery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -187,6 +287,7 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
     setMessage("");
     setResults([]);
     setJob(null);
+    setEnrichmentProgress(null);
     setHasSearched(false);
     setSearchTerm("");
 
@@ -248,6 +349,19 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
       );
 
       setJob(discovery.job ?? null);
+
+      const queuedTasks = discovery.enrichment?.queued ?? 0;
+
+      setEnrichmentProgress({
+        totalTasks: queuedTasks,
+        pending: queuedTasks,
+        processing: 0,
+        completed: 0,
+        failed: 0,
+        skipped: discovery.enrichment?.skippedWithoutWebsite ?? 0,
+        finished: queuedTasks === 0,
+      });
+
       setMessage(
         discovery.message || "Discovery completed successfully."
       );
@@ -292,8 +406,9 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
     const rows = filteredResults.map((business) => [
       business.name,
       business.website || "",
-      getEmail(business),
-      business.phone || "",
+      business.emails?.map((item) => item.email).join("; ") ||
+        getEmail(business),
+      business.phone ||
       business.address || "",
       business.city || "",
       business.state || "",
@@ -684,6 +799,40 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
               </div>
             )}
 
+            {/* ENRICHMENT PROGRESS */}
+            {enrichmentProgress && (
+              <div className="mt-6 rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Website and email enrichment
+                    </h3>
+
+                    <p className="mt-1 text-xs text-slate-500">
+                      {enrichmentProgress.finished
+                        ? "All enrichment tasks have finished."
+                        : "LeadForge is visiting business websites and extracting publicly listed contact emails."}
+                    </p>
+                  </div>
+
+                  <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
+                    {enrichmentProgress.finished
+                      ? "Finished"
+                      : "Processing"}
+                  </span>
+                </div>
+
+                <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+                  <ProgressMetric label="Queued" value={enrichmentProgress.pending} />
+                  <ProgressMetric label="Processing" value={enrichmentProgress.processing} />
+                  <ProgressMetric label="Completed" value={enrichmentProgress.completed} />
+                  <ProgressMetric label="Failed" value={enrichmentProgress.failed} />
+                  <ProgressMetric label="Skipped" value={enrichmentProgress.skipped} />
+                  <ProgressMetric label="Total tasks" value={enrichmentProgress.totalTasks} />
+                </div>
+              </div>
+            )}
+
             {/* RESULTS */}
             <div className="mt-9 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_8px_35px_rgba(15,44,98,0.035)]">
               <div className="flex flex-col gap-4 border-b border-slate-100 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-7">
@@ -815,8 +964,28 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
                             </td>
 
                             <td className="px-5 py-5">
-                              {getEmail(business) ? (
-                                <div className="max-w-[230px] truncate text-xs font-medium text-slate-700">
+                              {business.emails?.length ? (
+                                <div className="max-w-[280px] space-y-2">
+                                  {business.emails.map((item) => (
+                                    <div key={item.email}>
+                                      <a
+                                        href={`mailto:${item.email}`}
+                                        className="block break-all text-xs font-medium text-blue-700 hover:underline"
+                                      >
+                                        {item.email}
+                                      </a>
+
+                                      <div className="mt-0.5 text-[10px] text-slate-400">
+                                        {item.type || "OTHER"}
+                                        {" · "}
+                                        {item.verification || "UNVERIFIED"}
+                                        {item.isPrimary ? " · Primary" : ""}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : getEmail(business) ? (
+                                <div className="max-w-[230px] break-all text-xs font-medium text-slate-700">
                                   {getEmail(business)}
                                 </div>
                               ) : (
@@ -826,7 +995,7 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
                               )}
 
                               {business.phone && (
-                                <div className="mt-1 text-xs text-slate-500">
+                                <div className="mt-2 text-xs text-slate-500">
                                   {business.phone}
                                 </div>
                               )}
@@ -962,6 +1131,26 @@ function EmptyState({
       <p className="mx-auto mt-2 max-w-sm text-xs leading-6 text-slate-400">
         {description}
       </p>
+    </div>
+  );
+}
+
+function ProgressMetric({
+  label,
+  value,
+}: {
+  label: string;
+  value: number;
+}) {
+  return (
+    <div className="rounded-xl bg-slate-50 p-3">
+      <div className="text-xl font-bold text-[#102c62]">
+        {value.toLocaleString()}
+      </div>
+
+      <div className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+        {label}
+      </div>
     </div>
   );
 }
