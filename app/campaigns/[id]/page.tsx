@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
@@ -97,7 +97,7 @@ function formatStatus(status: string) {
   return status.replaceAll("_", " ");
 }
 
-export default function CampaignDetailPage() {
+function CampaignDetailContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
 
@@ -943,5 +943,20 @@ export default function CampaignDetailPage() {
         </main>
       </div>
     </div>
+  );
+}
+
+
+export default function CampaignDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#f5f7fb] text-sm text-slate-500">
+          Loading campaign...
+        </div>
+      }
+    >
+      <CampaignDetailContent />
+    </Suspense>
   );
 }
