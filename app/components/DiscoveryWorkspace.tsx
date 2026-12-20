@@ -1,4 +1,3 @@
-
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -10,6 +9,27 @@ type BusinessEmail = {
   type?: string;
   verification?: string;
   isPrimary?: boolean;
+};
+
+type LeadAnalysis = {
+  status: string;
+  category?: string | null;
+  subcategory?: string | null;
+  confidence?: number | null;
+  businessQualityScore?: number | null;
+  commercialOpportunityScore?: number | null;
+  serviceFitScore?: number | null;
+  commercialRelevanceScore?: number | null;
+  serviceFitBreakdown?: Record<string, number> | null;
+  serviceEvidence?: Record<string, string> | null;
+  recommendedServices?: string[] | null;
+  qualificationReason?: string | null;
+  outreachAngle?: string | null;
+  campaignEligible?: boolean;
+  campaignEligibilityReason?: string | null;
+  audienceSegment?: string | null;
+  errorMessage?: string | null;
+  analyzedAt?: string | null;
 };
 
 type Business = {
@@ -28,6 +48,7 @@ type Business = {
   emails?: BusinessEmail[];
   enrichmentStatus?: string;
   leadScore?: number;
+  leadAnalysis?: LeadAnalysis | null;
 };
 
 type DiscoveryJob = {
@@ -68,6 +89,22 @@ type JobResultsResponse = {
   job: DiscoveryJob;
   businesses: Business[];
   enrichment: EnrichmentProgress;
+};
+
+type AnalysisBatchResponse = {
+  success: boolean;
+  jobId: string;
+  requested: number;
+  processed: number;
+  successful: number;
+  failed: number;
+  results?: Array<{
+    businessId: string;
+    businessName: string;
+    success: boolean;
+    error?: string;
+  }>;
+  message?: string;
 };
 
 type Props = {
@@ -117,6 +154,16 @@ function getEndpoint() {
   if (!API_URL) return "";
 
   return `${API_URL}${API_URL.endsWith("/api") ? "" : "/api"}/discovery/search`;
+}
+
+function getDiscoveryAnalysisEndpoint(jobId: string) {
+  if (!API_URL) return "";
+
+  const base = API_URL.endsWith("/api")
+    ? API_URL
+    : `${API_URL}/api`;
+
+  return `${base}/ai/discovery/${encodeURIComponent(jobId)}/analyze`;
 }
 
 function getJobResultsEndpoint(jobId: string) {
@@ -174,6 +221,14 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [analysisMessage, setAnalysisMessage] = useState("");
+  const [analysisError, setAnalysisError] = useState("");
+  const [analysisProgress, setAnalysisProgress] = useState({
+    processed: 0,
+    successful: 0,
+    failed: 0,
+  });
 
   const filteredResults = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -211,6 +266,21 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
   const completedCount = results.filter(
     (business) => business.enrichmentStatus === "COMPLETED"
   ).length;
+
+  const analyzedCount = results.filter(
+    (business) => business.leadAnalysis?.status === "COMPLETED"
+  ).length;
+  const eligibleCount = results.filter(
+    (business) =>
+      business.leadAnalysis?.status === "COMPLETED" &&
+      business.leadAnalysis.campaignEligible
+  ).length;
+  const failedAnalysisCount = results.filter(
+    (business) => business.leadAnalysis?.status === "FAILED"
+  ).length;
+  const canAnalyze = Boolean(
+    job?.id && enrichmentProgress?.finished && results.length > 0
+  );
 
 
 useEffect(() => {
@@ -292,6 +362,9 @@ const jobId: string = job.id;
     setEnrichmentProgress(null);
     setHasSearched(false);
     setSearchTerm("");
+    setAnalysisMessage("");
+    setAnalysisError("");
+    setAnalysisProgress({ processed: 0, successful: 0, failed: 0 });
 
     if (!API_URL) {
       setError(
@@ -383,6 +456,111 @@ const jobId: string = job.id;
       }
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function refreshDiscoveryJob(jobId: string) {
+    const response = await fetch(getJobResultsEndpoint(jobId), {
+      method: "GET",
+      cache: "no-store",
+    });
+
+    const data = (await response.json()) as JobResultsResponse & {
+      message?: string;
+    };
+
+    if (!response.ok || !data.success) {
+      throw new Error(
+        data.message || `Unable to refresh discovery results (${response.status}).`
+      );
+    }
+
+    setResults(Array.isArray(data.businesses) ? data.businesses : []);
+    setJob(data.job);
+    setEnrichmentProgress(data.enrichment);
+  }
+
+  async function handleAnalyzeDiscovery() {
+    if (!job?.id || !canAnalyze || analysisLoading) return;
+
+    if (!API_URL) {
+      setAnalysisError("The backend URL is missing. Check NEXT_PUBLIC_API_URL.");
+      return;
+    }
+
+    setAnalysisLoading(true);
+    setAnalysisError("");
+    setAnalysisMessage("Preparing discovered businesses for AI analysis...");
+    setAnalysisProgress({ processed: 0, successful: 0, failed: 0 });
+
+    let processed = 0;
+    let successful = 0;
+    let failed = 0;
+    let batches = 0;
+
+    try {
+      // Normal analysis always requests offset 0. Analysed records are excluded
+      // by the backend, so each subsequent batch picks up the next unanalysed set.
+      while (batches < 50) {
+        const response = await fetch(getDiscoveryAnalysisEndpoint(job.id), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            limit: 10,
+            forceRefresh: false,
+            offset: 0,
+          }),
+        });
+
+        const data = (await response.json()) as AnalysisBatchResponse;
+
+        if (!response.ok || !data.success) {
+          throw new Error(
+            data.message || `AI analysis failed (${response.status}).`
+          );
+        }
+
+        batches += 1;
+        processed += data.processed ?? 0;
+        successful += data.successful ?? 0;
+        failed += data.failed ?? 0;
+
+        setAnalysisProgress({ processed, successful, failed });
+        setAnalysisMessage(
+          `Analysed ${processed} businesses so far. ${successful} completed successfully; ${failed} failed.`
+        );
+
+        await refreshDiscoveryJob(job.id);
+
+        if ((data.processed ?? 0) < 10) break;
+      }
+
+      if (batches >= 50 && processed >= 500) {
+        setAnalysisMessage(
+          `Analysis reached the 500-business batch limit. ${successful} completed successfully; ${failed} failed. Run analysis again if unanalysed businesses remain.`
+        );
+      } else if (processed === 0) {
+        setAnalysisMessage(
+          "There are no new businesses awaiting analysis in this discovery job."
+        );
+      } else {
+        setAnalysisMessage(
+          `AI analysis finished. ${processed} businesses processed: ${successful} successful and ${failed} failed.`
+        );
+      }
+
+      await refreshDiscoveryJob(job.id);
+    } catch (err) {
+      const description =
+        err instanceof Error ? err.message : "An unexpected AI analysis error occurred.";
+      setAnalysisError(description);
+      setAnalysisMessage(
+        `Analysis stopped after ${processed} businesses. ${successful} successful; ${failed} failed.`
+      );
+    } finally {
+      setAnalysisLoading(false);
     }
   }
 
@@ -479,7 +657,7 @@ const jobId: string = job.id;
               href="/"
               className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/70 transition hover:bg-white/10 hover:text-white"
             >
-              <span>⌂</span>
+              <span>âŒ‚</span>
               Overview
             </a>
 
@@ -491,7 +669,7 @@ const jobId: string = job.id;
                   : "text-blue-100/70 hover:bg-white/10 hover:text-white"
               }`}
             >
-              <span>⌖</span>
+              <span>âŒ–</span>
               Physical businesses
             </a>
 
@@ -503,7 +681,7 @@ const jobId: string = job.id;
                   : "text-blue-100/70 hover:bg-white/10 hover:text-white"
               }`}
             >
-              <span>◎</span>
+              <span>â—Ž</span>
               Online businesses
             </a>
 
@@ -512,13 +690,13 @@ const jobId: string = job.id;
             </p>
 
             <div className="flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
-              <span>▤</span>
+              <span>â–¤</span>
               Lead database
               <span className="ml-auto text-[9px]">Soon</span>
             </div>
 
             <div className="mt-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
-              <span>◷</span>
+              <span>â—·</span>
               Search history
               <span className="ml-auto text-[9px]">Soon</span>
             </div>
@@ -619,13 +797,13 @@ const jobId: string = job.id;
                 label="Businesses discovered"
                 value={results.length}
                 detail="Current search results"
-                icon="◎"
+                icon="â—Ž"
               />
               <MetricCard
                 label="Websites found"
                 value={websiteCount}
                 detail="Businesses with websites"
-                icon="↗"
+                icon="â†—"
               />
               <MetricCard
                 label="Emails identified"
@@ -637,7 +815,7 @@ const jobId: string = job.id;
                 label="Enrichment completed"
                 value={completedCount}
                 detail="Completed enrichment records"
-                icon="✓"
+                icon="âœ“"
               />
             </div>
 
@@ -775,7 +953,7 @@ const jobId: string = job.id;
                       <>
                         Start{" "}
                         {isPhysical ? "physical" : "online"} discovery
-                        <span className="text-lg">→</span>
+                        <span className="text-lg">â†’</span>
                       </>
                     )}
                   </button>
@@ -835,6 +1013,86 @@ const jobId: string = job.id;
               </div>
             )}
 
+            {/* AI ANALYSIS */}
+            {job && hasSearched && (
+              <div className="mt-6 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm sm:p-6">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="max-w-2xl">
+                    <div className="text-[10px] font-bold uppercase tracking-[1.5px] text-indigo-600">
+                      Lead intelligence
+                    </div>
+                    <h3 className="mt-2 text-base font-bold text-slate-900">
+                      AI business analysis
+                    </h3>
+                    <p className="mt-1 text-xs leading-6 text-slate-500">
+                      Evaluate each discovered business against Business OS, AI Automation, Website Development and Digital Marketing. Analysis uses the enriched business details and publicly listed contact emails.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleAnalyzeDiscovery}
+                    disabled={!canAnalyze || analysisLoading}
+                    className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 text-xs font-bold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {analysisLoading ? (
+                      <>
+                        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                        Analysing leads...
+                      </>
+                    ) : analyzedCount > 0 ? (
+                      "Analyze remaining leads"
+                    ) : (
+                      "Analyze discovered leads"
+                    )}
+                  </button>
+                </div>
+
+                {!enrichmentProgress?.finished && (
+                  <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+                    AI analysis becomes available when website and email enrichment has finished.
+                  </p>
+                )}
+
+                <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <ProgressMetric label="AI analysed" value={analyzedCount} />
+                  <ProgressMetric label="Campaign eligible" value={eligibleCount} />
+                  <ProgressMetric label="Analysis failed" value={failedAnalysisCount} />
+                  <ProgressMetric label="Awaiting analysis" value={Math.max(results.length - analyzedCount - failedAnalysisCount, 0)} />
+                </div>
+
+                {(analysisLoading || analysisMessage) && (
+                  <div className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/70 px-4 py-3">
+                    <div className="text-xs font-semibold text-indigo-900">
+                      {analysisMessage || "AI analysis is running..."}
+                    </div>
+                    {analysisLoading && (
+                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-indigo-100">
+                        <div className="h-full w-1/3 animate-pulse rounded-full bg-indigo-600" />
+                      </div>
+                    )}
+                    {analysisProgress.processed > 0 && (
+                      <div className="mt-2 text-[10px] text-indigo-700">
+                        Current run: {analysisProgress.processed} processed · {analysisProgress.successful} successful · {analysisProgress.failed} failed
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {analysisError && (
+                  <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+                    {analysisError}
+                  </div>
+                )}
+
+                {failedAnalysisCount > 0 && !analysisLoading && (
+                  <p className="mt-3 text-[11px] leading-5 text-slate-500">
+                    Failed analyses are not automatically retried, to prevent a failed record from blocking the remaining batch. We will add a dedicated retry action separately.
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* RESULTS */}
             <div className="mt-9 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_8px_35px_rgba(15,44,98,0.035)]">
               <div className="flex flex-col gap-4 border-b border-slate-100 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-7">
@@ -863,7 +1121,7 @@ const jobId: string = job.id;
                     disabled={!filteredResults.length}
                     className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 text-xs font-bold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    ↓ Export CSV
+                    â†“ Export CSV
                   </button>
                 </div>
               </div>
@@ -926,6 +1184,7 @@ const jobId: string = job.id;
                             "Contact",
                             "Location",
                             "Enrichment",
+                            "AI qualification",
                             "Source",
                           ].map((heading) => (
                             <th
@@ -979,9 +1238,9 @@ const jobId: string = job.id;
 
                                       <div className="mt-0.5 text-[10px] text-slate-400">
                                         {item.type || "OTHER"}
-                                        {" · "}
+                                        {" Â· "}
                                         {item.verification || "UNVERIFIED"}
-                                        {item.isPrimary ? " · Primary" : ""}
+                                        {item.isPrimary ? " Â· Primary" : ""}
                                       </div>
                                     </div>
                                   ))}
@@ -1009,7 +1268,7 @@ const jobId: string = job.id;
                                   .filter(Boolean)
                                   .join(", ") ||
                                   business.address ||
-                                  "—"}
+                                  "â€”"}
                               </div>
                               <div className="mt-1 text-xs text-slate-400">
                                 {business.country || ""}
@@ -1033,6 +1292,52 @@ const jobId: string = job.id;
                             </td>
 
                             <td className="px-5 py-5">
+                              {business.leadAnalysis?.status === "COMPLETED" ? (
+                                <div className="max-w-[230px] space-y-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-bold text-indigo-700">
+                                      Relevance {business.leadAnalysis.commercialRelevanceScore ?? "—"}/100
+                                    </span>
+                                    {business.leadAnalysis.campaignEligible ? (
+                                      <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
+                                        Eligible
+                                      </span>
+                                    ) : (
+                                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600">
+                                        Not eligible
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] leading-5 text-slate-600">
+                                    {business.leadAnalysis.recommendedServices?.length
+                                      ? business.leadAnalysis.recommendedServices.join(" · ")
+                                      : "No service recommendation"}
+                                  </div>
+                                  {business.leadAnalysis.campaignEligibilityReason && (
+                                    <div className="text-[10px] leading-4 text-slate-400">
+                                      {business.leadAnalysis.campaignEligibilityReason}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : business.leadAnalysis?.status === "FAILED" ? (
+                                <div className="max-w-[220px]">
+                                  <span className="rounded-full bg-red-50 px-2.5 py-1 text-[10px] font-bold text-red-700">
+                                    Analysis failed
+                                  </span>
+                                  {business.leadAnalysis.errorMessage && (
+                                    <p className="mt-2 text-[10px] leading-4 text-red-500">
+                                      {business.leadAnalysis.errorMessage}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : business.leadAnalysis?.status === "PROCESSING" ? (
+                                <span className="text-xs text-indigo-600">Processing...</span>
+                              ) : (
+                                <span className="text-xs text-slate-400">Not analysed</span>
+                              )}
+                            </td>
+
+                            <td className="px-5 py-5">
                               {business.sourceUrl ? (
                                 <a
                                   href={business.sourceUrl}
@@ -1040,11 +1345,11 @@ const jobId: string = job.id;
                                   rel="noreferrer"
                                   className="text-xs font-medium text-blue-600 hover:underline"
                                 >
-                                  {business.sourceName || "View source"} ↗
+                                  {business.sourceName || "View source"} â†—
                                 </a>
                               ) : (
                                 <span className="text-xs text-slate-400">
-                                  {business.sourceName || "—"}
+                                  {business.sourceName || "â€”"}
                                 </span>
                               )}
                             </td>
@@ -1057,7 +1362,7 @@ const jobId: string = job.id;
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 text-[10px] text-slate-400">
-                <span>LeadForge · {discoveryType} discovery</span>
+                <span>LeadForge Â· {discoveryType} discovery</span>
                 <span>
                   {job ? `Job ID: ${job.id}` : "No active discovery job"}
                 </span>
@@ -1065,7 +1370,7 @@ const jobId: string = job.id;
             </div>
 
             <footer className="py-8 text-center text-[10px] text-slate-400">
-              LeadForge — Discover smarter. Build stronger pipelines.
+              LeadForge â€” Discover smarter. Build stronger pipelines.
             </footer>
           </div>
         </section>
@@ -1125,7 +1430,7 @@ function EmptyState({
   return (
     <div className="px-6 py-20 text-center">
       <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-3xl text-blue-600">
-        ◎
+        â—Ž
       </div>
       <h3 className="mt-5 text-sm font-bold text-slate-800">
         {title}
