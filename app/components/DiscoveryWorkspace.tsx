@@ -88,7 +88,13 @@ type JobResultsResponse = {
   success: boolean;
   job: DiscoveryJob;
   businesses: Business[];
-  enrichment: EnrichmentProgress;
+  enrichment?: Partial<EnrichmentProgress> & {
+    total?: number;
+  };
+  progress?: Partial<EnrichmentProgress> & {
+    total?: number;
+    businessesWithoutWebsites?: number;
+  };
 };
 
 type AnalysisBatchResponse = {
@@ -199,6 +205,38 @@ function getWebsiteLabel(business: Business) {
 
 function formatStatus(status?: string) {
   return status?.toLowerCase().replace(/_/g, " ") || "Pending";
+}
+
+/**
+ * The discovery API has used both `enrichment` and `progress` for task
+ * statistics. Normalize either response shape before updating the UI.
+ */
+function normalizeEnrichmentProgress(
+  data: JobResultsResponse
+): EnrichmentProgress {
+  const source = data.enrichment ?? data.progress ?? {};
+
+  const pending = Number(source.pending ?? 0);
+  const processing = Number(source.processing ?? 0);
+  const completed = Number(source.completed ?? 0);
+  const failed = Number(source.failed ?? 0);
+  const skipped = Number(source.skipped ?? 0);
+  const totalTasks = Number(
+    source.totalTasks ?? source.total ?? pending + processing + completed + failed
+  );
+
+  return {
+    totalTasks,
+    pending,
+    processing,
+    completed,
+    failed,
+    skipped,
+    finished:
+      typeof source.finished === "boolean"
+        ? source.finished
+        : pending === 0 && processing === 0,
+  };
 }
 
 export default function DiscoveryWorkspace({ discoveryType }: Props) {
@@ -324,9 +362,11 @@ const jobId: string = job.id;
       );
 
       setJob(data.job);
-      setEnrichmentProgress(data.enrichment);
 
-      if (data.enrichment.finished && interval) {
+      const normalizedProgress = normalizeEnrichmentProgress(data);
+      setEnrichmentProgress(normalizedProgress);
+
+      if (normalizedProgress.finished && interval) {
         clearInterval(interval);
       }
     } catch (error) {
@@ -477,7 +517,7 @@ const jobId: string = job.id;
 
     setResults(Array.isArray(data.businesses) ? data.businesses : []);
     setJob(data.job);
-    setEnrichmentProgress(data.enrichment);
+    setEnrichmentProgress(normalizeEnrichmentProgress(data));
   }
 
   async function handleAnalyzeDiscovery() {
