@@ -117,6 +117,37 @@ type Props = {
   discoveryType: DiscoveryType;
 };
 
+type Campaign = {
+  id: string;
+  name: string;
+  service: string;
+  status: string;
+  minLeadScore: number;
+  totalRecipients: number;
+};
+
+type CampaignsResponse = {
+  success: boolean;
+  count: number;
+  campaigns: Campaign[];
+};
+
+type AddRecipientsResponse = {
+  success: boolean;
+  campaignId: string;
+  requestedBusinesses: number;
+  addedRecipients: number;
+  skippedRecipients: number;
+  skipped: {
+    notEligible: number;
+    serviceFitTooLow: number;
+    missingPublicEmail: number;
+    suppressedEmail: number;
+    alreadyAdded: number;
+  };
+  message: string;
+};
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
 
 const physicalSuggestions = [
@@ -268,6 +299,17 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
     failed: 0,
   });
 
+  // Campaign handoff state
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [selectedCampaignId, setSelectedCampaignId] = useState("");
+  const [selectedBusinessIds, setSelectedBusinessIds] = useState<string[]>([]);
+  const [campaignsLoading, setCampaignsLoading] = useState(false);
+  const [addingToCampaign, setAddingToCampaign] = useState(false);
+  const [campaignError, setCampaignError] = useState("");
+  const [campaignMessage, setCampaignMessage] = useState("");
+  const [campaignResult, setCampaignResult] =
+    useState<AddRecipientsResponse | null>(null);
+
   const filteredResults = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
 
@@ -290,6 +332,57 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
         .some((value) => String(value).toLowerCase().includes(term))
     );
   }, [results, searchTerm]);
+
+  const eligibleFilteredResults = filteredResults.filter(
+    (business) =>
+      Boolean(business.id) &&
+      business.leadAnalysis?.status === "COMPLETED" &&
+      business.leadAnalysis.campaignEligible === true
+  );
+
+  useEffect(() => {
+    if (!API_URL) {
+      setCampaignError("The backend URL is missing. Campaigns cannot be loaded.");
+      return;
+    }
+
+    let active = true;
+
+    async function loadCampaigns() {
+      setCampaignsLoading(true);
+
+      try {
+        const base = API_URL!.endsWith("/api") ? API_URL! : `${API_URL}/api`;
+        const response = await fetch(`${base}/campaigns`, {
+          method: "GET",
+          cache: "no-store",
+        });
+        const data = (await response.json()) as CampaignsResponse;
+
+        if (!response.ok || !data.success) {
+          throw new Error("Unable to load campaigns.");
+        }
+
+        if (active) {
+          setCampaigns(Array.isArray(data.campaigns) ? data.campaigns : []);
+        }
+      } catch (err) {
+        if (active) {
+          setCampaignError(
+            err instanceof Error ? err.message : "Unable to load campaigns."
+          );
+        }
+      } finally {
+        if (active) setCampaignsLoading(false);
+      }
+    }
+
+    void loadCampaigns();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const websiteCount = results.filter(
     (business) => business.website || business.websiteDomain
@@ -405,6 +498,10 @@ const jobId: string = job.id;
     setAnalysisMessage("");
     setAnalysisError("");
     setAnalysisProgress({ processed: 0, successful: 0, failed: 0 });
+    setSelectedBusinessIds([]);
+    setCampaignError("");
+    setCampaignMessage("");
+    setCampaignResult(null);
 
     if (!API_URL) {
       setError(
@@ -601,6 +698,97 @@ const jobId: string = job.id;
       );
     } finally {
       setAnalysisLoading(false);
+    }
+  }
+
+  function toggleBusinessSelection(businessId: string) {
+    setSelectedBusinessIds((current) =>
+      current.includes(businessId)
+        ? current.filter((id) => id !== businessId)
+        : [...current, businessId]
+    );
+  }
+
+  function toggleAllEligibleBusinesses() {
+    const eligibleIds = eligibleFilteredResults
+      .map((business) => business.id)
+      .filter((id): id is string => Boolean(id));
+
+    const allSelected =
+      eligibleIds.length > 0 &&
+      eligibleIds.every((id) => selectedBusinessIds.includes(id));
+
+    setSelectedBusinessIds((current) =>
+      allSelected
+        ? current.filter((id) => !eligibleIds.includes(id))
+        : [...new Set([...current, ...eligibleIds])]
+    );
+  }
+
+  async function handleAddToCampaign() {
+    if (!selectedCampaignId) {
+      setCampaignError("Select an existing campaign first.");
+      return;
+    }
+
+    if (selectedBusinessIds.length === 0) {
+      setCampaignError("Select at least one AI-eligible business.");
+      return;
+    }
+
+    if (!API_URL) {
+      setCampaignError("The backend URL is missing.");
+      return;
+    }
+
+    setAddingToCampaign(true);
+    setCampaignError("");
+    setCampaignMessage("");
+    setCampaignResult(null);
+
+    try {
+      const base = API_URL.endsWith("/api") ? API_URL : `${API_URL}/api`;
+      const response = await fetch(
+        `${base}/campaigns/${encodeURIComponent(selectedCampaignId)}/recipients`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ businessIds: selectedBusinessIds }),
+        }
+      );
+
+      const data = (await response.json()) as AddRecipientsResponse & {
+        message?: string;
+      };
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to add prospects to campaign.");
+      }
+
+      setCampaignResult(data);
+      setCampaignMessage(data.message);
+      setSelectedBusinessIds([]);
+
+      // Refresh campaign recipient totals after the handoff.
+      const campaignResponse = await fetch(`${base}/campaigns`, {
+        method: "GET",
+        cache: "no-store",
+      });
+      const campaignData = (await campaignResponse.json()) as CampaignsResponse;
+
+      if (campaignResponse.ok && campaignData.success) {
+        setCampaigns(
+          Array.isArray(campaignData.campaigns) ? campaignData.campaigns : []
+        );
+      }
+    } catch (err) {
+      setCampaignError(
+        err instanceof Error
+          ? err.message
+          : "Unable to add prospects to campaign."
+      );
+    } finally {
+      setAddingToCampaign(false);
     }
   }
 
@@ -1166,6 +1354,86 @@ const jobId: string = job.id;
                 </div>
               </div>
 
+              {hasSearched && (
+                <div className="border-b border-slate-100 bg-slate-50/70 px-6 py-5">
+                  <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">
+                        Add qualified prospects to a campaign
+                      </div>
+                      <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
+                        Select businesses marked campaign-eligible by AI, then assign them to an existing campaign. LeadForge will not send emails during this step.
+                      </p>
+                      <div className="mt-2 text-xs font-semibold text-indigo-700">
+                        {eligibleFilteredResults.length} eligible in the current filtered results · {selectedBusinessIds.length} selected
+                      </div>
+                    </div>
+
+                    <div className="flex w-full flex-col gap-2 sm:flex-row xl:w-auto">
+                      <select
+                        value={selectedCampaignId}
+                        onChange={(event) => setSelectedCampaignId(event.target.value)}
+                        disabled={campaignsLoading || addingToCampaign}
+                        className="h-11 min-w-0 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 sm:min-w-[260px]"
+                      >
+                        <option value="">
+                          {campaignsLoading ? "Loading campaigns..." : "Select an existing campaign"}
+                        </option>
+                        {campaigns
+                          .filter((campaign) => !["COMPLETED", "CANCELLED"].includes(campaign.status))
+                          .map((campaign) => (
+                            <option key={campaign.id} value={campaign.id}>
+                              {campaign.name} · {campaign.status} · {campaign.totalRecipients} recipients
+                            </option>
+                          ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={handleAddToCampaign}
+                        disabled={
+                          addingToCampaign ||
+                          !selectedCampaignId ||
+                          selectedBusinessIds.length === 0
+                        }
+                        className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#1555bd] px-5 text-xs font-bold text-white transition hover:bg-[#10479f] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {addingToCampaign ? "Adding prospects..." : `Add ${selectedBusinessIds.length || ""} to campaign`}
+                      </button>
+                    </div>
+                  </div>
+
+                  {campaigns.length === 0 && !campaignsLoading && (
+                    <p className="mt-3 text-xs text-amber-700">
+                      No available campaigns were returned. Create a campaign from the Campaigns page, then return here.
+                    </p>
+                  )}
+                  {campaignError && (
+                    <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                      {campaignError}
+                    </p>
+                  )}
+                  {campaignMessage && (
+                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs text-emerald-800">
+                      <div className="font-bold">{campaignMessage}</div>
+                      {campaignResult && (
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                          <span>Requested: {campaignResult.requestedBusinesses}</span>
+                          <span>Added: {campaignResult.addedRecipients}</span>
+                          <span>Skipped: {campaignResult.skippedRecipients}</span>
+                          {campaignResult.skipped.notEligible > 0 && <span>Not eligible: {campaignResult.skipped.notEligible}</span>}
+                          {campaignResult.skipped.serviceFitTooLow > 0 && <span>Service fit too low: {campaignResult.skipped.serviceFitTooLow}</span>}
+                          {campaignResult.skipped.missingPublicEmail > 0 && <span>Missing public email: {campaignResult.skipped.missingPublicEmail}</span>}
+                          {campaignResult.skipped.suppressedEmail > 0 && <span>Suppressed: {campaignResult.skipped.suppressedEmail}</span>}
+                          {campaignResult.skipped.alreadyAdded > 0 && <span>Already added: {campaignResult.skipped.alreadyAdded}</span>}
+                        </div>
+                      )}
+                      <p className="mt-2 font-semibold">No emails were sent. Review and approve recipients from the Campaigns page.</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {!hasSearched && !loading ? (
                 <EmptyState
                   title={
@@ -1197,13 +1465,30 @@ const jobId: string = job.id;
               ) : (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-3 text-xs text-slate-500">
-                    <span>
-                      Showing{" "}
-                      <strong className="text-slate-800">
-                        {filteredResults.length}
-                      </strong>{" "}
-                      of {results.length} businesses
-                    </span>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span>
+                        Showing{" "}
+                        <strong className="text-slate-800">
+                          {filteredResults.length}
+                        </strong>{" "}
+                        of {results.length} businesses
+                      </span>
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-indigo-700">
+                        <input
+                          type="checkbox"
+                          checked={
+                            eligibleFilteredResults.length > 0 &&
+                            eligibleFilteredResults.every((business) =>
+                              selectedBusinessIds.includes(business.id!)
+                            )
+                          }
+                          onChange={toggleAllEligibleBusinesses}
+                          disabled={eligibleFilteredResults.length === 0}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        Select all eligible ({eligibleFilteredResults.length})
+                      </label>
+                    </div>
 
                     {job && (
                       <span>
@@ -1216,10 +1501,11 @@ const jobId: string = job.id;
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[1000px] border-collapse text-left">
+                    <table className="w-full min-w-[1060px] border-collapse text-left">
                       <thead>
                         <tr className="border-b border-slate-100 bg-white">
                           {[
+                            "Select",
                             "Business",
                             "Contact",
                             "Location",
@@ -1243,6 +1529,21 @@ const jobId: string = job.id;
                             key={business.id || `${business.name}-${index}`}
                             className="border-b border-slate-100 transition hover:bg-blue-50/40"
                           >
+                            <td className="px-5 py-5">
+                              {business.id &&
+                              business.leadAnalysis?.status === "COMPLETED" &&
+                              business.leadAnalysis.campaignEligible === true ? (
+                                <input
+                                  type="checkbox"
+                                  checked={selectedBusinessIds.includes(business.id)}
+                                  onChange={() => toggleBusinessSelection(business.id!)}
+                                  aria-label={`Select ${business.name} for campaign`}
+                                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                />
+                              ) : (
+                                <span className="text-[10px] text-slate-300">—</span>
+                              )}
+                            </td>
                             <td className="px-6 py-5">
                               <div className="font-semibold text-slate-800">
                                 {business.name}
