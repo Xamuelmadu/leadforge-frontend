@@ -885,7 +885,7 @@ const jobId: string = job.id;
               href="/"
               className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/70 transition hover:bg-white/10 hover:text-white"
             >
-              <span>âŒ‚</span>
+              <span>Ã¢Å’â€š</span>
               Overview
             </a>
 
@@ -897,7 +897,7 @@ const jobId: string = job.id;
                   : "text-blue-100/70 hover:bg-white/10 hover:text-white"
               }`}
             >
-              <span>âŒ–</span>
+              <span>Ã¢Å’â€“</span>
               Physical businesses
             </a>
 
@@ -909,7 +909,7 @@ const jobId: string = job.id;
                   : "text-blue-100/70 hover:bg-white/10 hover:text-white"
               }`}
             >
-              <span>â—Ž</span>
+              <span>Ã¢â€”Å½</span>
               Online businesses
             </a>
 
@@ -917,14 +917,22 @@ const jobId: string = job.id;
               Workspace
             </p>
 
+            <a
+              href="/campaigns"
+              className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/70 transition hover:bg-white/10 hover:text-white"
+            >
+              <span aria-hidden="true">✉</span>
+              Campaigns
+            </a>
+
             <div className="flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
-              <span>â–¤</span>
+              <span>Ã¢â€“Â¤</span>
               Lead database
               <span className="ml-auto text-[9px]">Soon</span>
             </div>
 
             <div className="mt-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
-              <span>â—·</span>
+              <span>Ã¢â€”Â·</span>
               Search history
               <span className="ml-auto text-[9px]">Soon</span>
             </div>
@@ -1025,13 +1033,13 @@ const jobId: string = job.id;
                 label="Businesses discovered"
                 value={results.length}
                 detail="Current search results"
-                icon="â—Ž"
+                icon="Ã¢â€”Å½"
               />
               <MetricCard
                 label="Websites found"
                 value={websiteCount}
                 detail="Businesses with websites"
-                icon="â†—"
+                icon="Ã¢â€ â€”"
               />
               <MetricCard
                 label="Emails identified"
@@ -1043,7 +1051,7 @@ const jobId: string = job.id;
                 label="Enrichment completed"
                 value={completedCount}
                 detail="Completed enrichment records"
-                icon="âœ“"
+                icon="Ã¢Å“â€œ"
               />
             </div>
 
@@ -1181,7 +1189,7 @@ const jobId: string = job.id;
                       <>
                         Start{" "}
                         {isPhysical ? "physical" : "online"} discovery
-                        <span className="text-lg">â†’</span>
+                        <span className="text-lg">Ã¢â€ â€™</span>
                       </>
                     )}
                   </button>
@@ -1301,7 +1309,7 @@ const jobId: string = job.id;
                     )}
                     {analysisProgress.processed > 0 && (
                       <div className="mt-2 text-[10px] text-indigo-700">
-                        Current run: {analysisProgress.processed} processed · {analysisProgress.successful} successful · {analysisProgress.failed} failed
+                        Current run: {analysisProgress.processed} processed Â· {analysisProgress.successful} successful Â· {analysisProgress.failed} failed
                       </div>
                     )}
                   </div>
@@ -1349,7 +1357,7 @@ const jobId: string = job.id;
                     disabled={!filteredResults.length}
                     className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 text-xs font-bold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    â†“ Export CSV
+                    Ã¢â€ â€œ Export CSV
                   </button>
                 </div>
               </div>
@@ -1365,7 +1373,7 @@ const jobId: string = job.id;
                         Select businesses marked campaign-eligible by AI, then assign them to an existing campaign. LeadForge will not send emails during this step.
                       </p>
                       <div className="mt-2 text-xs font-semibold text-indigo-700">
-                        {eligibleFilteredResults.length} eligible in the current filtered results · {selectedBusinessIds.length} selected
+                        {eligibleFilteredResults.length} eligible in the current filtered results Â· {selectedBusinessIds.length} selected
                       </div>
                     </div>
 
@@ -1383,7 +1391,7 @@ const jobId: string = job.id;
                           .filter((campaign) => !["COMPLETED", "CANCELLED"].includes(campaign.status))
                           .map((campaign) => (
                             <option key={campaign.id} value={campaign.id}>
-                              {campaign.name} · {campaign.status} · {campaign.totalRecipients} recipients
+                              {campaign.name} Â· {campaign.status} Â· {campaign.totalRecipients} recipients
                             </option>
                           ))}
                       </select>
@@ -1541,7 +1549,7 @@ const jobId: string = job.id;
                                   className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                                 />
                               ) : (
-                                <span className="text-[10px] text-slate-300">—</span>
+                                <span className="text-[10px] text-slate-300">â€”</span>
                               )}
                             </td>
                             <td className="px-6 py-5">
@@ -1579,9 +1587,9 @@ const jobId: string = job.id;
 
                                       <div className="mt-0.5 text-[10px] text-slate-400">
                                         {item.type || "OTHER"}
-                                        {" Â· "}
+                                        {" Ã‚Â· "}
                                         {item.verification || "UNVERIFIED"}
-                                        {item.isPrimary ? " Â· Primary" : ""}
+                                        {item.isPrimary ? " Ã‚Â· Primary" : ""}
                                       </div>
                                     </div>
                                   ))}
@@ -1609,7 +1617,7 @@ const jobId: string = job.id;
                                   .filter(Boolean)
                                   .join(", ") ||
                                   business.address ||
-                                  "â€”"}
+                                  "Ã¢â‚¬â€"}
                               </div>
                               <div className="mt-1 text-xs text-slate-400">
                                 {business.country || ""}
@@ -1637,7 +1645,7 @@ const jobId: string = job.id;
                                 <div className="max-w-[230px] space-y-2">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-bold text-indigo-700">
-                                      Relevance {business.leadAnalysis.commercialRelevanceScore ?? "—"}/100
+                                      Relevance {business.leadAnalysis.commercialRelevanceScore ?? "â€”"}/100
                                     </span>
                                     {business.leadAnalysis.campaignEligible ? (
                                       <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
@@ -1651,7 +1659,7 @@ const jobId: string = job.id;
                                   </div>
                                   <div className="text-[10px] leading-5 text-slate-600">
                                     {business.leadAnalysis.recommendedServices?.length
-                                      ? business.leadAnalysis.recommendedServices.join(" · ")
+                                      ? business.leadAnalysis.recommendedServices.join(" Â· ")
                                       : "No service recommendation"}
                                   </div>
                                   {business.leadAnalysis.campaignEligibilityReason && (
@@ -1686,11 +1694,11 @@ const jobId: string = job.id;
                                   rel="noreferrer"
                                   className="text-xs font-medium text-blue-600 hover:underline"
                                 >
-                                  {business.sourceName || "View source"} â†—
+                                  {business.sourceName || "View source"} Ã¢â€ â€”
                                 </a>
                               ) : (
                                 <span className="text-xs text-slate-400">
-                                  {business.sourceName || "â€”"}
+                                  {business.sourceName || "Ã¢â‚¬â€"}
                                 </span>
                               )}
                             </td>
@@ -1703,7 +1711,7 @@ const jobId: string = job.id;
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 text-[10px] text-slate-400">
-                <span>LeadForge Â· {discoveryType} discovery</span>
+                <span>LeadForge Ã‚Â· {discoveryType} discovery</span>
                 <span>
                   {job ? `Job ID: ${job.id}` : "No active discovery job"}
                 </span>
@@ -1711,7 +1719,7 @@ const jobId: string = job.id;
             </div>
 
             <footer className="py-8 text-center text-[10px] text-slate-400">
-              LeadForge â€” Discover smarter. Build stronger pipelines.
+              LeadForge Ã¢â‚¬â€ Discover smarter. Build stronger pipelines.
             </footer>
           </div>
         </section>
@@ -1771,7 +1779,7 @@ function EmptyState({
   return (
     <div className="px-6 py-20 text-center">
       <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-3xl text-blue-600">
-        â—Ž
+        Ã¢â€”Å½
       </div>
       <h3 className="mt-5 text-sm font-bold text-slate-800">
         {title}
