@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useEffect, useMemo, useState } from "react";
 
 type DiscoveryType = "PHYSICAL" | "ONLINE";
 
@@ -885,7 +885,7 @@ const jobId: string = job.id;
               href="/"
               className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/70 transition hover:bg-white/10 hover:text-white"
             >
-              <span>Ã¢Å’â€š</span>
+              <UiIcon name="dashboard" />
               Overview
             </a>
 
@@ -897,7 +897,7 @@ const jobId: string = job.id;
                   : "text-blue-100/70 hover:bg-white/10 hover:text-white"
               }`}
             >
-              <span>Ã¢Å’â€“</span>
+              <UiIcon name="map" />
               Physical businesses
             </a>
 
@@ -909,7 +909,7 @@ const jobId: string = job.id;
                   : "text-blue-100/70 hover:bg-white/10 hover:text-white"
               }`}
             >
-              <span>Ã¢â€”Å½</span>
+              <UiIcon name="globe" />
               Online businesses
             </a>
 
@@ -921,18 +921,18 @@ const jobId: string = job.id;
               href="/campaigns"
               className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/70 transition hover:bg-white/10 hover:text-white"
             >
-              <span aria-hidden="true">✉</span>
+              <UiIcon name="mail" />
               Campaigns
             </a>
 
             <div className="flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
-              <span>Ã¢â€“Â¤</span>
+              <UiIcon name="database" />
               Lead database
               <span className="ml-auto text-[9px]">Soon</span>
             </div>
 
             <div className="mt-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
-              <span>Ã¢â€”Â·</span>
+              <UiIcon name="history" />
               Search history
               <span className="ml-auto text-[9px]">Soon</span>
             </div>
@@ -940,8 +940,7 @@ const jobId: string = job.id;
 
           <div className="mt-auto border-t border-white/10 p-5">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-400/20 text-sm font-bold">
-                LF
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-400/20 text-sm font-bold">                LF
               </div>
               <div>
                 <div className="text-sm font-semibold">
@@ -1033,25 +1032,25 @@ const jobId: string = job.id;
                 label="Businesses discovered"
                 value={results.length}
                 detail="Current search results"
-                icon="Ã¢â€”Å½"
+                icon="building"
               />
               <MetricCard
                 label="Websites found"
                 value={websiteCount}
                 detail="Businesses with websites"
-                icon="Ã¢â€ â€”"
+                icon="globe"
               />
               <MetricCard
                 label="Emails identified"
                 value={emailCount}
                 detail="Emails currently available"
-                icon="@"
+                icon="mail"
               />
               <MetricCard
                 label="Enrichment completed"
                 value={completedCount}
                 detail="Completed enrichment records"
-                icon="Ã¢Å“â€œ"
+                icon="check"
               />
             </div>
 
@@ -1189,7 +1188,7 @@ const jobId: string = job.id;
                       <>
                         Start{" "}
                         {isPhysical ? "physical" : "online"} discovery
-                        <span className="text-lg">Ã¢â€ â€™</span>
+                        <UiIcon name="spark" />
                       </>
                     )}
                   </button>
@@ -1309,7 +1308,7 @@ const jobId: string = job.id;
                     )}
                     {analysisProgress.processed > 0 && (
                       <div className="mt-2 text-[10px] text-indigo-700">
-                        Current run: {analysisProgress.processed} processed Â· {analysisProgress.successful} successful Â· {analysisProgress.failed} failed
+                        Current run: {analysisProgress.processed} processed | {analysisProgress.successful} successful | {analysisProgress.failed} failed
                       </div>
                     )}
                   </div>
@@ -1357,7 +1356,7 @@ const jobId: string = job.id;
                     disabled={!filteredResults.length}
                     className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-blue-200 bg-white px-4 text-xs font-bold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    Ã¢â€ â€œ Export CSV
+                    Export CSV
                   </button>
                 </div>
               </div>
@@ -1373,7 +1372,7 @@ const jobId: string = job.id;
                         Select businesses marked campaign-eligible by AI, then assign them to an existing campaign. LeadForge will not send emails during this step.
                       </p>
                       <div className="mt-2 text-xs font-semibold text-indigo-700">
-                        {eligibleFilteredResults.length} eligible in the current filtered results Â· {selectedBusinessIds.length} selected
+                        {eligibleFilteredResults.length} eligible in the current filtered results | {selectedBusinessIds.length} selected
                       </div>
                     </div>
 
@@ -1391,7 +1390,7 @@ const jobId: string = job.id;
                           .filter((campaign) => !["COMPLETED", "CANCELLED"].includes(campaign.status))
                           .map((campaign) => (
                             <option key={campaign.id} value={campaign.id}>
-                              {campaign.name} Â· {campaign.status} Â· {campaign.totalRecipients} recipients
+                              {campaign.name} | {campaign.status} | {campaign.totalRecipients} recipients
                             </option>
                           ))}
                       </select>
@@ -1413,8 +1412,7 @@ const jobId: string = job.id;
 
                   {campaigns.length === 0 && !campaignsLoading && (
                     <p className="mt-3 text-xs text-amber-700">
-                      No available campaigns were returned. Create a campaign from the Campaigns page, then return here.
-                    </p>
+                      No available campaigns were returned. Create a campaign from the Campaigns page, then return here.                    </p>
                   )}
                   {campaignError && (
                     <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -1549,7 +1547,7 @@ const jobId: string = job.id;
                                   className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                                 />
                               ) : (
-                                <span className="text-[10px] text-slate-300">â€”</span>
+                                <span className="text-[10px] text-slate-300">—</span>
                               )}
                             </td>
                             <td className="px-6 py-5">
@@ -1587,9 +1585,9 @@ const jobId: string = job.id;
 
                                       <div className="mt-0.5 text-[10px] text-slate-400">
                                         {item.type || "OTHER"}
-                                        {" Ã‚Â· "}
+                                        {" | "}
                                         {item.verification || "UNVERIFIED"}
-                                        {item.isPrimary ? " Ã‚Â· Primary" : ""}
+                                        {item.isPrimary ? " | Primary" : ""}
                                       </div>
                                     </div>
                                   ))}
@@ -1617,7 +1615,7 @@ const jobId: string = job.id;
                                   .filter(Boolean)
                                   .join(", ") ||
                                   business.address ||
-                                  "Ã¢â‚¬â€"}
+                                  "—"}
                               </div>
                               <div className="mt-1 text-xs text-slate-400">
                                 {business.country || ""}
@@ -1645,7 +1643,7 @@ const jobId: string = job.id;
                                 <div className="max-w-[230px] space-y-2">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-bold text-indigo-700">
-                                      Relevance {business.leadAnalysis.commercialRelevanceScore ?? "â€”"}/100
+                                      Relevance {business.leadAnalysis.commercialRelevanceScore ?? "—"}/100
                                     </span>
                                     {business.leadAnalysis.campaignEligible ? (
                                       <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
@@ -1659,7 +1657,7 @@ const jobId: string = job.id;
                                   </div>
                                   <div className="text-[10px] leading-5 text-slate-600">
                                     {business.leadAnalysis.recommendedServices?.length
-                                      ? business.leadAnalysis.recommendedServices.join(" Â· ")
+                                      ? business.leadAnalysis.recommendedServices.join(" | ")
                                       : "No service recommendation"}
                                   </div>
                                   {business.leadAnalysis.campaignEligibilityReason && (
@@ -1694,11 +1692,11 @@ const jobId: string = job.id;
                                   rel="noreferrer"
                                   className="text-xs font-medium text-blue-600 hover:underline"
                                 >
-                                  {business.sourceName || "View source"} Ã¢â€ â€”
+                                  {business.sourceName || "View source"} —
                                 </a>
                               ) : (
                                 <span className="text-xs text-slate-400">
-                                  {business.sourceName || "Ã¢â‚¬â€"}
+                                  {business.sourceName || "—"}
                                 </span>
                               )}
                             </td>
@@ -1711,7 +1709,7 @@ const jobId: string = job.id;
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-6 py-4 text-[10px] text-slate-400">
-                <span>LeadForge Ã‚Â· {discoveryType} discovery</span>
+                <span>LeadForge | {discoveryType} discovery</span>
                 <span>
                   {job ? `Job ID: ${job.id}` : "No active discovery job"}
                 </span>
@@ -1719,13 +1717,41 @@ const jobId: string = job.id;
             </div>
 
             <footer className="py-8 text-center text-[10px] text-slate-400">
-              LeadForge Ã¢â‚¬â€ Discover smarter. Build stronger pipelines.
+              LeadForge — Discover smarter. Build stronger pipelines.
             </footer>
           </div>
         </section>
       </div>
     </main>
   );
+}
+
+function UiIcon({ name }: { name: string }) {
+  const common = {
+    className: "h-5 w-5 shrink-0",
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true as const,
+  };
+
+  const paths: Record<string, React.ReactNode> = {
+    dashboard: <><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></>,
+    map: <><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
+    globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></>,
+    mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
+    database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>,
+    history: <><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>,
+    building: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 21v-4h6v4M8 7h2m4 0h2M8 11h2m4 0h2" /></>,
+    check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
+    spark: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" /></>,
+    search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></>,
+  };
+
+  return <svg {...common}>{paths[name] ?? paths.search}</svg>;
 }
 
 function MetricCard({
@@ -1737,7 +1763,7 @@ function MetricCard({
   label: string;
   value: number;
   detail: string;
-  icon: string;
+  icon: "building" | "globe" | "mail" | "check";
 }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_5px_20px_rgba(15,44,98,0.025)]">
@@ -1745,8 +1771,8 @@ function MetricCard({
         <span className="text-xs font-semibold text-slate-500">
           {label}
         </span>
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-lg font-bold text-blue-700">
-          {icon}
+        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+          <UiIcon name={icon} />
         </span>
       </div>
 
@@ -1778,8 +1804,8 @@ function EmptyState({
 }) {
   return (
     <div className="px-6 py-20 text-center">
-      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-3xl text-blue-600">
-        Ã¢â€”Å½
+      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+        <UiIcon name="search" />
       </div>
       <h3 className="mt-5 text-sm font-bold text-slate-800">
         {title}
@@ -1810,3 +1836,4 @@ function ProgressMetric({
     </div>
   );
 }
+PS C:\Users\Hp laptop\leadforge\leadforge-frontend>
