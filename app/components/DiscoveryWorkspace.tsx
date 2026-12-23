@@ -272,6 +272,7 @@ function normalizeEnrichmentProgress(
 
 export default function DiscoveryWorkspace({ discoveryType }: Props) {
   const isPhysical = discoveryType === "PHYSICAL";
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [industry, setIndustry] = useState(
     isPhysical ? "Cleaning Services" : "SaaS"
@@ -959,10 +960,65 @@ const jobId: string = job.id;
           </div>
         </aside>
 
+        {/* MOBILE NAVIGATION DRAWER */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Main navigation">
+            <button
+              type="button"
+              aria-label="Close navigation menu"
+              className="absolute inset-0 bg-slate-950/55"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <aside className="relative z-10 flex h-full w-[min(82vw,300px)] flex-col bg-[#102c62] text-white shadow-2xl">
+              <div className="flex h-[82px] items-center justify-between border-b border-white/10 px-5">
+                <a href="/" className="flex items-center gap-3" onClick={() => setMobileMenuOpen(false)}>
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-xl font-black text-[#1555bd]">L</span>
+                  <span>
+                    <span className="block text-xl font-bold tracking-tight">LeadForge</span>
+                    <span className="mt-0.5 block text-[10px] font-semibold uppercase tracking-[2px] text-blue-200/70">Business intelligence</span>
+                  </span>
+                </a>
+                <button type="button" onClick={() => setMobileMenuOpen(false)} aria-label="Close menu" className="rounded-lg p-2 text-blue-100 hover:bg-white/10">
+                  <UiIcon name="close" />
+                </button>
+              </div>
+
+              <nav className="flex-1 overflow-y-auto px-4 py-7">
+                <p className="mb-4 px-3 text-[10px] font-bold uppercase tracking-[2px] text-blue-200/50">Discovery</p>
+                <a href="/" onClick={() => setMobileMenuOpen(false)} className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/80 transition hover:bg-white/10 hover:text-white"><UiIcon name="dashboard" />Overview</a>
+                <a href="/physical" onClick={() => setMobileMenuOpen(false)} className={`mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm transition ${isPhysical ? "border border-white/10 bg-white/15 font-semibold text-white" : "text-blue-100/80 hover:bg-white/10 hover:text-white"}`}><UiIcon name="map" />Physical businesses</a>
+                <a href="/online" onClick={() => setMobileMenuOpen(false)} className={`mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm transition ${!isPhysical ? "border border-white/10 bg-white/15 font-semibold text-white" : "text-blue-100/80 hover:bg-white/10 hover:text-white"}`}><UiIcon name="globe" />Online businesses</a>
+                <p className="mb-4 mt-10 px-3 text-[10px] font-bold uppercase tracking-[2px] text-blue-200/50">Workspace</p>
+                <a href="/campaigns" onClick={() => setMobileMenuOpen(false)} className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/80 transition hover:bg-white/10 hover:text-white"><UiIcon name="mail" />Campaigns</a>
+                <div className="flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50"><UiIcon name="database" />Lead database<span className="ml-auto text-[9px]">Soon</span></div>
+                <div className="mt-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50"><UiIcon name="history" />Search history<span className="ml-auto text-[9px]">Soon</span></div>
+              </nav>
+
+              <div className="border-t border-white/10 p-5">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-400/20 text-sm font-bold">LF</div>
+                  <div><div className="text-sm font-semibold">LeadForge Workspace</div><div className="mt-0.5 text-xs text-blue-200/60">Lead intelligence</div></div>
+                </div>
+                <div className="mt-5 flex items-center gap-2 text-xs text-blue-100/75"><span className="h-2 w-2 rounded-full bg-emerald-400" />Connected workspace</div>
+              </div>
+            </aside>
+          </div>
+        )}
+
         {/* MAIN */}
         <section className="min-w-0 flex-1">
-          <header className="flex min-h-[82px] items-center justify-between border-b border-slate-200 bg-white px-5 sm:px-8">
-            <div>
+          <header className="flex min-h-[82px] items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-8">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                aria-label="Open navigation menu"
+                aria-expanded={mobileMenuOpen}
+                onClick={() => setMobileMenuOpen(true)}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm transition hover:bg-slate-50 lg:hidden"
+              >
+                <UiIcon name="menu" />
+              </button>
+              <div>
               <div className="text-sm font-bold text-slate-900">
                 {isPhysical
                   ? "Physical Business Discovery"
@@ -972,6 +1028,7 @@ const jobId: string = job.id;
                 {isPhysical
                   ? "Find businesses with real-world locations."
                   : "Find companies through their online presence."}
+              </div>
               </div>
             </div>
 
@@ -1739,14 +1796,15 @@ function UiIcon({ name }: { name: string }) {
   };
 
   const paths: Record<string, React.ReactNode> = {
+    menu: <><path d="M4 6h16M4 12h16M4 18h16" /></>,
+    close: <><path d="m6 6 12 12M18 6 6 18" /></>,
     dashboard: <><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></>,
     map: <><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
     globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></>,
     mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
     database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>,
     history: <><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>,
-    building: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 21v-4h6v4M8 7h2m4 0h2M8 11h2m4 0h2" /></>,
-    check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
+    building: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 21v-4h6v4M8 7h2m4 0h2M8 11h2m4 0h2" /></>,    check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
     spark: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" /><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z" /></>,
     search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></>,
   };
