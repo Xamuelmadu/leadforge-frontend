@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { FormEvent, useEffect, useMemo, useState } from "react";
 
@@ -1547,7 +1547,7 @@ const jobId: string = job.id;
                                   className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                                 />
                               ) : (
-                                <span className="text-[10px] text-slate-300">—</span>
+                                <span className="text-[10px] text-slate-300">â€”</span>
                               )}
                             </td>
                             <td className="px-6 py-5">
@@ -1615,7 +1615,7 @@ const jobId: string = job.id;
                                   .filter(Boolean)
                                   .join(", ") ||
                                   business.address ||
-                                  "—"}
+                                  "â€”"}
                               </div>
                               <div className="mt-1 text-xs text-slate-400">
                                 {business.country || ""}
@@ -1643,7 +1643,7 @@ const jobId: string = job.id;
                                 <div className="max-w-[230px] space-y-2">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-bold text-indigo-700">
-                                      Relevance {business.leadAnalysis.commercialRelevanceScore ?? "—"}/100
+                                      Relevance {business.leadAnalysis.commercialRelevanceScore ?? "â€”"}/100
                                     </span>
                                     {business.leadAnalysis.campaignEligible ? (
                                       <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700">
@@ -1692,11 +1692,11 @@ const jobId: string = job.id;
                                   rel="noreferrer"
                                   className="text-xs font-medium text-blue-600 hover:underline"
                                 >
-                                  {business.sourceName || "View source"} —
+                                  {business.sourceName || "View source"} â€”
                                 </a>
                               ) : (
                                 <span className="text-xs text-slate-400">
-                                  {business.sourceName || "—"}
+                                  {business.sourceName || "â€”"}
                                 </span>
                               )}
                             </td>
@@ -1717,7 +1717,7 @@ const jobId: string = job.id;
             </div>
 
             <footer className="py-8 text-center text-[10px] text-slate-400">
-              LeadForge — Discover smarter. Build stronger pipelines.
+              LeadForge â€” Discover smarter. Build stronger pipelines.
             </footer>
           </div>
         </section>
@@ -1836,4 +1836,3 @@ function ProgressMetric({
     </div>
   );
 }
-PS C:\Users\Hp laptop\leadforge\leadforge-frontend>
