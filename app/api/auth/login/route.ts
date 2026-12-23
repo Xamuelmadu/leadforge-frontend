@@ -6,7 +6,6 @@ import {
   verifyPassword,
 } from "../../../../lib/auth";
 
-export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
@@ -47,3 +46,4 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
