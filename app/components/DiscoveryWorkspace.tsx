@@ -5,7 +5,9 @@ import React, { FormEvent, useEffect, useMemo, useState } from "react";
 type DiscoveryType = "PHYSICAL" | "ONLINE";
 
 type BusinessEmail = {
+  id: string;
   email: string;
+  isPublicContact?: boolean;
   type?: string;
   verification?: string;
   isPrimary?: boolean;
@@ -119,6 +121,7 @@ type Props = {
 
 type Campaign = {
   id: string;
+  tier?: "STANDARD" | "LOW";
   name: string;
   service: string;
   status: string;
@@ -140,6 +143,19 @@ type AddCallingResponse = {
   requestedBusinesses?: number;
   addedLeads?: number;
   skippedBusinesses?: number;
+  message?: string;
+};
+
+type AddManualEmailsResponse = {
+  success: boolean;
+  campaignId: string;
+  requestedEmails?: number;
+  addedRecipients?: number;
+  skippedRecipients?: number;
+  requested?: number;
+  added?: number;
+  skipped?: number;
+  skipped?: Record<string, number>;
   message?: string;
 };
 
@@ -327,6 +343,14 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
   const [campaignMessage, setCampaignMessage] = useState("");
   const [campaignResult, setCampaignResult] =
     useState<AddRecipientsResponse | null>(null);
+  // Manual assignment is a separate path for AI-ineligible public email records.
+  const [selectedManualCampaignId, setSelectedManualCampaignId] = useState("");
+  const [selectedManualEmailIds, setSelectedManualEmailIds] = useState<string[]>([]);
+  const [addingManualEmails, setAddingManualEmails] = useState(false);
+  const [manualEmailError, setManualEmailError] = useState("");
+  const [manualEmailMessage, setManualEmailMessage] = useState("");
+  const [manualEmailResult, setManualEmailResult] =
+    useState<AddManualEmailsResponse | null>(null);
 
   const filteredResults = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -356,6 +380,39 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
       Boolean(business.id) &&
       business.leadAnalysis?.status === "COMPLETED" &&
       business.leadAnalysis.campaignEligible === true
+  );
+
+  const manualEmailOptions = filteredResults.flatMap((business) => {
+    if (
+      !business.id ||
+      business.leadAnalysis?.status !== "COMPLETED" ||
+      business.leadAnalysis.campaignEligible === true
+    ) {
+      return [];
+    }
+
+    return (business.emails ?? [])
+      .filter((email) => Boolean(email.id) && email.isPublicContact === true)
+      .map((email) => ({
+        id: email.id,
+        email: email.email,
+        type: email.type,
+        verification: email.verification,
+        isPrimary: email.isPrimary,
+        businessId: business.id!,
+        businessName: business.name,
+        website: business.website,
+        reason:
+          business.leadAnalysis?.campaignEligibilityReason ||
+          business.leadAnalysis?.qualificationReason ||
+          "Not qualified by AI campaign rules.",
+      }));
+  });
+
+  const lowTierCampaigns = campaigns.filter(
+    (campaign) =>
+      campaign.tier === "LOW" &&
+      !["COMPLETED", "CANCELLED"].includes(campaign.status)
   );
 
   useEffect(() => {
@@ -517,6 +574,10 @@ const jobId: string = job.id;
     setAnalysisError("");
     setAnalysisProgress({ processed: 0, successful: 0, failed: 0 });
     setSelectedBusinessIds([]);
+    setSelectedManualEmailIds([]);
+    setManualEmailError("");
+    setManualEmailMessage("");
+    setManualEmailResult(null);
     setSelectedCallingBusinessIds([]);
     setCallingError("");
     setCallingMessage("");
@@ -826,6 +887,95 @@ const jobId: string = job.id;
         ? current.filter((id) => !eligibleIds.includes(id))
         : [...new Set([...current, ...eligibleIds])]
     );
+  }
+
+  function toggleManualEmailSelection(emailId: string) {
+    setSelectedManualEmailIds((current) =>
+      current.includes(emailId)
+        ? current.filter((id) => id !== emailId)
+        : [...current, emailId]
+    );
+  }
+
+  function toggleAllManualEmails() {
+    const availableIds = manualEmailOptions.map((item) => item.id);
+    const allSelected =
+      availableIds.length > 0 &&
+      availableIds.every((id) => selectedManualEmailIds.includes(id));
+
+    setSelectedManualEmailIds((current) =>
+      allSelected
+        ? current.filter((id) => !availableIds.includes(id))
+        : [...new Set([...current, ...availableIds])]
+    );
+  }
+
+  async function handleAddManualEmailsToCampaign() {
+    if (!selectedManualCampaignId) {
+      setManualEmailError("Select a LOW-tier campaign first.");
+      return;
+    }
+
+    if (selectedManualEmailIds.length === 0) {
+      setManualEmailError("Select at least one public email address.");
+      return;
+    }
+
+    if (!API_URL) {
+      setManualEmailError("The backend URL is missing.");
+      return;
+    }
+
+    setAddingManualEmails(true);
+    setManualEmailError("");
+    setManualEmailMessage("");
+    setManualEmailResult(null);
+
+    try {
+      const base = API_URL.endsWith("/api") ? API_URL : `${API_URL}/api`;
+      const response = await fetch(
+        `${base}/campaigns/${encodeURIComponent(selectedManualCampaignId)}/manual-emails`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ emailIds: selectedManualEmailIds }),
+        }
+      );
+
+      const data = (await response.json()) as AddManualEmailsResponse & {
+        data?: AddManualEmailsResponse;
+        message?: string;
+      };
+      const result = data.data ?? data;
+
+      if (!response.ok || result.success === false) {
+        throw new Error(
+          result.message || data.message || "Unable to manually add selected emails."
+        );
+      }
+
+      setManualEmailResult(result);
+      setManualEmailMessage(
+        result.message ||
+          `${result.addedRecipients ?? result.added ?? 0} email(s) added to the LOW-tier campaign.`
+      );
+      setSelectedManualEmailIds([]);
+
+      const campaignResponse = await fetch(`${base}/campaigns`, {
+        method: "GET",
+        cache: "no-store",
+      });
+      const campaignData = (await campaignResponse.json()) as CampaignsResponse;
+      if (campaignResponse.ok && campaignData.success) {
+        setCampaigns(Array.isArray(campaignData.campaigns) ? campaignData.campaigns : []);
+      }
+    } catch (err) {
+      setManualEmailError(
+        err instanceof Error ? err.message : "Unable to manually add selected emails."
+      );
+    } finally {
+      setAddingManualEmails(false);
+    }
   }
 
   async function handleAddToCampaign() {
@@ -1603,6 +1753,115 @@ const jobId: string = job.id;
                         </div>
                       )}
                       <p className="mt-2 font-semibold">No emails were sent. Review and approve recipients from the Campaigns page.</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {hasSearched && (
+                <div className="border-b border-slate-100 bg-amber-50/40 px-6 py-6">
+                  <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+                    <div className="max-w-2xl">
+                      <div className="text-sm font-bold text-slate-900">
+                        Manually add AI-ineligible emails
+                      </div>
+                      <p className="mt-1 text-xs leading-5 text-slate-600">
+                        Select public email records from businesses that completed AI analysis but were not marked campaign-eligible. This bypasses AI qualification only; LeadForge still checks public-contact status, email validity, suppression and duplicates on the backend.
+                      </p>
+                      <div className="mt-2 text-xs font-semibold text-amber-800">
+                        {manualEmailOptions.length} available public emails | {selectedManualEmailIds.length} selected
+                      </div>
+                    </div>
+
+                    <div className="flex w-full flex-col gap-2 sm:flex-row xl:w-auto">
+                      <select
+                        value={selectedManualCampaignId}
+                        onChange={(event) => setSelectedManualCampaignId(event.target.value)}
+                        disabled={campaignsLoading || addingManualEmails}
+                        className="h-11 min-w-0 rounded-lg border border-amber-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100 sm:min-w-[260px]"
+                      >
+                        <option value="">
+                          {campaignsLoading ? "Loading campaigns..." : "Select a LOW-tier campaign"}
+                        </option>
+                        {lowTierCampaigns.map((campaign) => (
+                          <option key={campaign.id} value={campaign.id}>
+                            {campaign.name} | LOW | {campaign.status} | {campaign.totalRecipients} recipients
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleAddManualEmailsToCampaign}
+                        disabled={addingManualEmails || !selectedManualCampaignId || selectedManualEmailIds.length === 0}
+                        className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-amber-700 px-5 text-xs font-bold text-white transition hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {addingManualEmails ? "Adding emails..." : `Add ${selectedManualEmailIds.length || ""} manually`}
+                      </button>
+                    </div>
+                  </div>
+
+                  {lowTierCampaigns.length === 0 && !campaignsLoading && (
+                    <p className="mt-3 text-xs text-amber-800">
+                      No active LOW-tier campaigns are available. Create a LOW-tier campaign first.
+                    </p>
+                  )}
+
+                  {manualEmailOptions.length > 0 && (
+                    <div className="mt-4 overflow-hidden rounded-xl border border-amber-200 bg-white">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-100 px-4 py-3">
+                        <span className="text-xs font-bold text-slate-800">Public email records not qualified by AI</span>
+                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-amber-800">
+                          <input
+                            type="checkbox"
+                            checked={manualEmailOptions.length > 0 && manualEmailOptions.every((item) => selectedManualEmailIds.includes(item.id))}
+                            onChange={toggleAllManualEmails}
+                            disabled={addingManualEmails}
+                            className="h-4 w-4 rounded border-slate-300 text-amber-700 focus:ring-amber-500"
+                          />
+                          Select all ({manualEmailOptions.length})
+                        </label>
+                      </div>
+                      <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+                        {manualEmailOptions.map((item) => (
+                          <label key={item.id} className="flex cursor-pointer items-start gap-3 px-4 py-3 transition hover:bg-amber-50/50">
+                            <input
+                              type="checkbox"
+                              checked={selectedManualEmailIds.includes(item.id)}
+                              onChange={() => toggleManualEmailSelection(item.id)}
+                              disabled={addingManualEmails}
+                              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-amber-700 focus:ring-amber-500"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block break-all text-xs font-semibold text-slate-800">{item.email}</span>
+                              <span className="mt-1 block text-[11px] text-slate-500">{item.businessName}{item.website ? ` | ${getWebsiteLabel({ name: item.businessName, website: item.website })}` : ""}</span>
+                              <span className="mt-1 block text-[10px] text-slate-400">{item.type || "OTHER"} | {item.verification || "UNVERIFIED"}{item.isPrimary ? " | Primary" : ""} | {item.reason}</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {manualEmailOptions.length === 0 && (
+                    <p className="mt-3 rounded-lg border border-amber-200 bg-white px-3 py-3 text-xs text-slate-500">
+                      No public email records from AI-ineligible businesses are available in these filtered results. Run enrichment and AI analysis, then check again.
+                    </p>
+                  )}
+
+                  {manualEmailError && (
+                    <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{manualEmailError}</p>
+                  )}
+                  {manualEmailMessage && (
+                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs text-emerald-800">
+                      <div className="font-bold">{manualEmailMessage}</div>
+                      {manualEmailResult && (
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                          <span>Requested: {manualEmailResult.requestedEmails ?? manualEmailResult.requested ?? selectedManualEmailIds.length}</span>
+                          <span>Added: {manualEmailResult.addedRecipients ?? manualEmailResult.added ?? 0}</span>
+                          <span>Skipped: {manualEmailResult.skippedRecipients ?? manualEmailResult.skipped ?? 0}</span>
+                        </div>
+                      )}
+                      <p className="mt-2 font-semibold">No emails were sent. Generate drafts, review and approve them from Campaigns.</p>
                     </div>
                   )}
                 </div>
