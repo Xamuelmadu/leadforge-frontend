@@ -132,6 +132,17 @@ type CampaignsResponse = {
   campaigns: Campaign[];
 };
 
+type AddCallingResponse = {
+  success: boolean;
+  requested?: number;
+  added?: number;
+  skipped?: number;
+  requestedBusinesses?: number;
+  addedLeads?: number;
+  skippedBusinesses?: number;
+  message?: string;
+};
+
 type AddRecipientsResponse = {
   success: boolean;
   campaignId: string;
@@ -304,6 +315,12 @@ export default function DiscoveryWorkspace({ discoveryType }: Props) {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState("");
   const [selectedBusinessIds, setSelectedBusinessIds] = useState<string[]>([]);
+  // Calling handoff is intentionally independent of campaign selection.
+  const [selectedCallingBusinessIds, setSelectedCallingBusinessIds] = useState<string[]>([]);
+  const [addingToCalling, setAddingToCalling] = useState(false);
+  const [callingError, setCallingError] = useState("");
+  const [callingMessage, setCallingMessage] = useState("");
+  const [callingResult, setCallingResult] = useState<AddCallingResponse | null>(null);
   const [campaignsLoading, setCampaignsLoading] = useState(false);
   const [addingToCampaign, setAddingToCampaign] = useState(false);
   const [campaignError, setCampaignError] = useState("");
@@ -500,6 +517,10 @@ const jobId: string = job.id;
     setAnalysisError("");
     setAnalysisProgress({ processed: 0, successful: 0, failed: 0 });
     setSelectedBusinessIds([]);
+    setSelectedCallingBusinessIds([]);
+    setCallingError("");
+    setCallingMessage("");
+    setCallingResult(null);
     setCampaignError("");
     setCampaignMessage("");
     setCampaignResult(null);
@@ -708,6 +729,87 @@ const jobId: string = job.id;
         ? current.filter((id) => id !== businessId)
         : [...current, businessId]
     );
+  }
+
+  const phoneAvailableResults = filteredResults.filter(
+    (business) => Boolean(business.id && business.phone?.trim())
+  );
+
+  function toggleCallingBusinessSelection(businessId: string) {
+    setSelectedCallingBusinessIds((current) =>
+      current.includes(businessId)
+        ? current.filter((id) => id !== businessId)
+        : [...current, businessId]
+    );
+  }
+
+  function toggleAllCallingBusinesses() {
+    const callingIds = phoneAvailableResults
+      .map((business) => business.id)
+      .filter((id): id is string => Boolean(id));
+
+    const allSelected =
+      callingIds.length > 0 &&
+      callingIds.every((id) => selectedCallingBusinessIds.includes(id));
+
+    setSelectedCallingBusinessIds((current) =>
+      allSelected
+        ? current.filter((id) => !callingIds.includes(id))
+        : [...new Set([...current, ...callingIds])]
+    );
+  }
+
+  async function handleAddToCalling() {
+    if (selectedCallingBusinessIds.length === 0) {
+      setCallingError("Select at least one business with a phone number.");
+      return;
+    }
+
+    if (!API_URL) {
+      setCallingError("The backend URL is missing. Check NEXT_PUBLIC_API_URL.");
+      return;
+    }
+
+    setAddingToCalling(true);
+    setCallingError("");
+    setCallingMessage("");
+    setCallingResult(null);
+
+    try {
+      const base = API_URL.endsWith("/api") ? API_URL : `${API_URL}/api`;
+      const response = await fetch(`${base}/calling`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ businessIds: selectedCallingBusinessIds }),
+      });
+
+      const data = (await response.json()) as AddCallingResponse & {
+        data?: AddCallingResponse;
+        message?: string;
+      };
+      const result = data.data ?? data;
+
+      if (!response.ok || result.success === false) {
+        throw new Error(
+          result.message || data.message || "Unable to add businesses to the Calling list."
+        );
+      }
+
+      setCallingResult(result);
+      setCallingMessage(
+        result.message ||
+          `Calling list updated. ${result.added ?? result.addedLeads ?? 0} businesses added.`
+      );
+      setSelectedCallingBusinessIds([]);
+    } catch (err) {
+      setCallingError(
+        err instanceof Error
+          ? err.message
+          : "Unable to add businesses to the Calling list."
+      );
+    } finally {
+      setAddingToCalling(false);
+    }
   }
 
   function toggleAllEligibleBusinesses() {
@@ -926,6 +1028,14 @@ const jobId: string = job.id;
               Campaigns
             </a>
 
+            <a
+              href="/calling"
+              className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/70 transition hover:bg-white/10 hover:text-white"
+            >
+              <UiIcon name="phone" />
+              Calling
+            </a>
+
             <div className="flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50">
               <UiIcon name="database" />
               Lead database
@@ -990,6 +1100,7 @@ const jobId: string = job.id;
                 <a href="/online" onClick={() => setMobileMenuOpen(false)} className={`mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm transition ${!isPhysical ? "border border-white/10 bg-white/15 font-semibold text-white" : "text-blue-100/80 hover:bg-white/10 hover:text-white"}`}><UiIcon name="globe" />Online businesses</a>
                 <p className="mb-4 mt-10 px-3 text-[10px] font-bold uppercase tracking-[2px] text-blue-200/50">Workspace</p>
                 <a href="/campaigns" onClick={() => setMobileMenuOpen(false)} className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/80 transition hover:bg-white/10 hover:text-white"><UiIcon name="mail" />Campaigns</a>
+                <a href="/calling" onClick={() => setMobileMenuOpen(false)} className="mb-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/80 transition hover:bg-white/10 hover:text-white"><UiIcon name="phone" />Calling</a>
                 <div className="flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50"><UiIcon name="database" />Lead database<span className="ml-auto text-[9px]">Soon</span></div>
                 <div className="mt-2 flex items-center gap-3 rounded-xl px-4 py-3.5 text-sm text-blue-100/50"><UiIcon name="history" />Search history<span className="ml-auto text-[9px]">Soon</span></div>
               </nav>
@@ -1497,6 +1608,59 @@ const jobId: string = job.id;
                 </div>
               )}
 
+              {hasSearched && (
+                <div className="border-b border-slate-100 bg-white px-6 py-5">
+                  <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">
+                        Add businesses to your Calling list
+                      </div>
+                      <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
+                        Select discovered businesses with phone numbers. They will be added to the manual Calling workspace, where you can record call outcomes and follow-ups. This does not place calls.
+                      </p>
+                      <div className="mt-2 text-xs font-semibold text-blue-700">
+                        {phoneAvailableResults.length} businesses with phone numbers in the current filtered results | {selectedCallingBusinessIds.length} selected
+                      </div>
+                    </div>
+
+                    <div className="flex w-full flex-col gap-2 sm:flex-row xl:w-auto">
+                      <button
+                        type="button"
+                        onClick={handleAddToCalling}
+                        disabled={addingToCalling || selectedCallingBusinessIds.length === 0}
+                        className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#102c62] px-5 text-xs font-bold text-white transition hover:bg-[#173d80] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {addingToCalling
+                          ? "Adding to Calling..."
+                          : `Add ${selectedCallingBusinessIds.length || ""} to Calling`}
+                      </button>
+                    </div>
+                  </div>
+
+                  {callingError && (
+                    <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                      {callingError}
+                    </p>
+                  )}
+
+                  {callingMessage && (
+                    <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs text-emerald-800">
+                      <div className="font-bold">{callingMessage}</div>
+                      {callingResult && (
+                        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                          <span>Requested: {callingResult.requested ?? callingResult.requestedBusinesses ?? selectedCallingBusinessIds.length}</span>
+                          <span>Added: {callingResult.added ?? callingResult.addedLeads ?? 0}</span>
+                          <span>Skipped: {callingResult.skipped ?? callingResult.skippedBusinesses ?? 0}</span>
+                        </div>
+                      )}
+                      <p className="mt-2 font-semibold">
+                        No calls were placed. Open Calling to manage the added businesses.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {!hasSearched && !loading ? (
                 <EmptyState
                   title={
@@ -1551,6 +1715,21 @@ const jobId: string = job.id;
                         />
                         Select all eligible ({eligibleFilteredResults.length})
                       </label>
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-blue-700">
+                        <input
+                          type="checkbox"
+                          checked={
+                            phoneAvailableResults.length > 0 &&
+                            phoneAvailableResults.every((business) =>
+                              selectedCallingBusinessIds.includes(business.id!)
+                            )
+                          }
+                          onChange={toggleAllCallingBusinesses}
+                          disabled={phoneAvailableResults.length === 0 || addingToCalling}
+                          className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        Select all with phone ({phoneAvailableResults.length})
+                      </label>
                     </div>
 
                     {job && (
@@ -1593,19 +1772,38 @@ const jobId: string = job.id;
                             className="border-b border-slate-100 transition hover:bg-blue-50/40"
                           >
                             <td className="px-5 py-5">
-                              {business.id &&
-                              business.leadAnalysis?.status === "COMPLETED" &&
-                              business.leadAnalysis.campaignEligible === true ? (
-                                <input
-                                  type="checkbox"
-                                  checked={selectedBusinessIds.includes(business.id)}
-                                  onChange={() => toggleBusinessSelection(business.id!)}
-                                  aria-label={`Select ${business.name} for campaign`}
-                                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                                />
-                              ) : (
-                                <span className="text-[10px] text-slate-300">â€”</span>
-                              )}
+                              <div className="flex flex-col items-start gap-3">
+                                {business.id &&
+                                business.leadAnalysis?.status === "COMPLETED" &&
+                                business.leadAnalysis.campaignEligible === true ? (
+                                  <label className="inline-flex items-center gap-1.5 text-[9px] text-indigo-600">
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedBusinessIds.includes(business.id)}
+                                      onChange={() => toggleBusinessSelection(business.id!)}
+                                      aria-label={`Select ${business.name} for campaign`}
+                                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                    />
+                                    Campaign
+                                  </label>
+                                ) : (
+                                  <span className="text-[9px] text-slate-300">Campaign —</span>
+                                )}
+                                {business.id && business.phone?.trim() ? (
+                                  <label className="inline-flex items-center gap-1.5 text-[9px] text-blue-700">
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedCallingBusinessIds.includes(business.id)}
+                                      onChange={() => toggleCallingBusinessSelection(business.id!)}
+                                      aria-label={`Select ${business.name} for Calling`}
+                                      className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                    />
+                                    Calling
+                                  </label>
+                                ) : (
+                                  <span className="text-[9px] text-slate-300">No phone</span>
+                                )}
+                              </div>
                             </td>
                             <td className="px-6 py-5">
                               <div className="font-semibold text-slate-800">
@@ -1802,6 +2000,7 @@ function UiIcon({ name }: { name: string }) {
     map: <><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
     globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></>,
     mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></>,
+    phone: <><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.4 19.4 0 0 1-6-6A19.8 19.8 0 0 1 2.1 3.2 2 2 0 0 1 4.1 1h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8 9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2Z" /></>,
     database: <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>,
     history: <><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>,
     building: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M9 21v-4h6v4M8 7h2m4 0h2M8 11h2m4 0h2" /></>,    check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
