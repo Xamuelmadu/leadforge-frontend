@@ -155,7 +155,7 @@ type AddManualEmailsResponse = {
   requested?: number;
   added?: number;
   skipped?: number;
-  skipped?: Record<string, number>;
+  skippedReasons?: Record<string, number>;
   message?: string;
 };
 
